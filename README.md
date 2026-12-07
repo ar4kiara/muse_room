@@ -32,3 +32,7 @@ Belum tersedia: Gmail OAuth dan Auto Mail Wake server, status typing/progress ak
 ## v0.1.1 — Editorial hub
 
 Dashboard now uses a cream canvas, white bento cards, pastel metrics, a dark floating dock, and profile filters inspired by the visual direction of Muse Multi. Room retains its separate dark WhatsApp-style bubbles and reply cards. Token metrics, automatic approval detection and Mail Wake remain unimplemented; no server or database changes.
+
+## v0.1.2 — Compact unified workspace
+
+The dashboard and embedded Room use a matching cream / white / teal Neo-Bento palette. Compact cards, dock, chat header, composer, and messages reduce screen usage. Room includes Indonesian (default) and English controls for supported interface labels; messages and account names are not translated. Tap a message to reveal its existing Reply/Copy actions. Actual typing telemetry, automatic approval detection, and server Mail Wake remain unimplemented. Muse's own external website keeps its original language and styling. No backend changes.
