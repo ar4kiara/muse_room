@@ -44,3 +44,7 @@ Muse HTTPS navigation (including ordinary authentication redirects) stays in the
 ## v0.2.0 — Multi-account foundation
 
 Independent implementation: LRU cache of three Muse WebViews, isolated cookies, popup HTTPS navigation on user gesture, draggable quick dock, per-account reset, session management, Android alerts, download manager, profile colors, local RAM/storage/network/activity telemetry and last-observed Muse UI telemetry. The observer reads visible UI and existing same-origin session responses; it does not invoke undocumented subscription actions or collect credentials. Quota and approvals require corresponding visible Muse panels and are best-effort. Notification coverage is limited to observed WebViews, not guaranteed background push. Room retains existing design and messages, with optional explicit agent ID matching. See SIGNING.md for permanent APK signing. Backend Mail Wake and real typing are not implemented. Device-level validation is required.
+
+## v0.2.1 — Reference-aligned profile controls
+
+Six circular accent swatches, selectable checkmark, create-and-open profile, collapsible optional Room mapping, compact account card with overflow menu, warm-state accent, usage summary, and an independently implemented two-row floating quick toolbar with vector icons and yellow shortcut chips. Existing profile IDs and stored cookies are unchanged. Device visual/interaction tests remain required.
