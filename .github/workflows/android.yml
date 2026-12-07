@@ -31,6 +31,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
+      - name: Validate dashboard JavaScript
+        run: |
+          python3 -c "from pathlib import Path; s=Path('app/src/main/assets/dashboard.html').read_text(); Path('/tmp/ara-dashboard.js').write_text(s.split('<script>',1)[1].split('</script>',1)[0])"
+          node --check /tmp/ara-dashboard.js
+          node --check app/src/main/assets/room-ui.js
       - run: gradle --no-daemon :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with:

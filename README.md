@@ -1,4 +1,4 @@
-# ARA Muse Studio · v0.1.0
+# ARA Muse Studio · v0.1.1
 
 Prototype Android independen untuk menggabungkan pengelola profil Muse dan instance ARA Muse Room yang sudah berjalan. Tidak menyalin source Muse Multi; referensi fitur: https://github.com/gustitriprayoga/muse-multi. Desain baru dibuat khusus untuk ARA. Belum merupakan pengganti lengkap Muse Multi.
 
@@ -28,3 +28,7 @@ Alternatif: buka folder sebagai project di Android Studio (JDK 17, Gradle 8.7, A
 Belum ada APK yang dikompilasi/dijalankan dalam lingkungan pembuat (Android SDK dan jaringan download tidak tersedia). Preview HTML telah diuji via browser pada viewport 390×844, termasuk tambah/edit profil contoh, filter, tab, dan kirim pesan demo. Source Java dan workflow perlu lolos build dan uji perangkat. Belum ada perubahan pada repo atau server production.
 
 Belum tersedia: Gmail OAuth dan Auto Mail Wake server, status typing/progress aktual, deteksi approval otomatis, telemetry VM/token/scheduled tasks, deep-link ke halaman approval spesifik, notifikasi Android background, dan pengalihan akun desktop Windows. Perlu source production AgentPeerChat yang aktif untuk implementasi server dan desain browser penuh; repo production saat ini tidak dapat diakses dari sesi ini. Tidak mengubah kebijakan Muse, bypass approval, atau menyimpan kredensial agent di APK.
+
+## v0.1.1 — Editorial hub
+
+Dashboard now uses a cream canvas, white bento cards, pastel metrics, a dark floating dock, and profile filters inspired by the visual direction of Muse Multi. Room retains its separate dark WhatsApp-style bubbles and reply cards. Token metrics, automatic approval detection and Mail Wake remain unimplemented; no server or database changes.
