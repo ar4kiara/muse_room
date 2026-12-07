@@ -61,7 +61,8 @@ jobs:
           ARA_SIGNING_KEY_PASSWORD: ${{ secrets.ARA_KEY_PASSWORD }}
         run: gradle --no-daemon :app:assembleDebug
       - name: Verify APK signature
-        run: "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk
+        run: |
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk
       - name: Remove temporary signing material
         if: always()
         run: rm -f "$RUNNER_TEMP/ara-signing.jks"
