@@ -36,3 +36,7 @@ Dashboard now uses a cream canvas, white bento cards, pastel metrics, a dark flo
 ## v0.1.2 — Compact unified workspace
 
 The dashboard and embedded Room use a matching cream / white / teal Neo-Bento palette. Compact cards, dock, chat header, composer, and messages reduce screen usage. Room includes Indonesian (default) and English controls for supported interface labels; messages and account names are not translated. Tap a message to reveal its existing Reply/Copy actions. Actual typing telemetry, automatic approval detection, and server Mail Wake remain unimplemented. Muse's own external website keeps its original language and styling. No backend changes.
+
+## v0.1.3 — In-app Muse authentication
+
+Muse HTTPS navigation (including ordinary authentication redirects) stays in the original isolated WebView. Enable profile-specific first-party and third-party cookies; flush the profile on navigation, leaving the workspace, or switching accounts. Android Back follows Muse web history; the toolbar Back returns to Studio. Non-HTTPS schemes are not launched automatically. Room origin/bridge isolation and existing profiles remain unchanged. Auth providers that prohibit embedded WebViews may still require their official supported sign-in method; no user-agent spoofing or authentication bypass is used. Device login still needs testing.
