@@ -2,7 +2,12 @@ plugins { id 'com.android.application' }
 android {
  namespace 'com.ara.musestudio'
  compileSdk 34
- defaultConfig { applicationId 'com.ara.musestudio'; minSdk 26; targetSdk 34; versionCode 4; versionName '0.1.3' }
+ defaultConfig { applicationId 'com.ara.musestudio'; minSdk 26; targetSdk 34; versionCode 5; versionName '0.2.0' }
+ def signingFile = System.getenv('ARA_SIGNING_FILE')
+ if (signingFile) {
+   signingConfigs { persistent { storeFile file(signingFile); storePassword System.getenv('ARA_SIGNING_PASSWORD'); keyAlias System.getenv('ARA_SIGNING_ALIAS'); keyPassword System.getenv('ARA_SIGNING_KEY_PASSWORD') } }
+   buildTypes { debug { signingConfig signingConfigs.persistent }; release { signingConfig signingConfigs.persistent; minifyEnabled true; shrinkResources true; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro' } }
+ }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies { implementation 'androidx.webkit:webkit:1.12.1' }

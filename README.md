@@ -1,4 +1,4 @@
-# ARA Muse Studio · v0.1.1
+# ARA Muse Studio · v0.2.0
 
 Prototype Android independen untuk menggabungkan pengelola profil Muse dan instance ARA Muse Room yang sudah berjalan. Tidak menyalin source Muse Multi; referensi fitur: https://github.com/gustitriprayoga/muse-multi. Desain baru dibuat khusus untuk ARA. Belum merupakan pengganti lengkap Muse Multi.
 
@@ -40,3 +40,7 @@ The dashboard and embedded Room use a matching cream / white / teal Neo-Bento pa
 ## v0.1.3 — In-app Muse authentication
 
 Muse HTTPS navigation (including ordinary authentication redirects) stays in the original isolated WebView. Enable profile-specific first-party and third-party cookies; flush the profile on navigation, leaving the workspace, or switching accounts. Android Back follows Muse web history; the toolbar Back returns to Studio. Non-HTTPS schemes are not launched automatically. Room origin/bridge isolation and existing profiles remain unchanged. Auth providers that prohibit embedded WebViews may still require their official supported sign-in method; no user-agent spoofing or authentication bypass is used. Device login still needs testing.
+
+## v0.2.0 — Multi-account foundation
+
+Independent implementation: LRU cache of three Muse WebViews, isolated cookies, popup HTTPS navigation on user gesture, draggable quick dock, per-account reset, session management, Android alerts, download manager, profile colors, local RAM/storage/network/activity telemetry and last-observed Muse UI telemetry. The observer reads visible UI and existing same-origin session responses; it does not invoke undocumented subscription actions or collect credentials. Quota and approvals require corresponding visible Muse panels and are best-effort. Notification coverage is limited to observed WebViews, not guaranteed background push. Room retains existing design and messages, with optional explicit agent ID matching. See SIGNING.md for permanent APK signing. Backend Mail Wake and real typing are not implemented. Device-level validation is required.

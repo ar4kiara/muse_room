@@ -46,7 +46,7 @@
  @media(prefers-reduced-motion:reduce){.ara-dots i{animation:none}}
  `;
  const s=document.createElement('style');s.id='ara-room-ui';s.textContent=css;document.head.appendChild(s);
- const post=name=>{if(window.AraRoom&&typeof name==='string'&&name.trim())window.AraRoom.postMessage(JSON.stringify({action:'open',agent:name.trim()}))};
+ const post=async name=>{if(!window.AraRoom||typeof name!=='string'||!name.trim())return;const agent=name.trim();try{const base=document.querySelector('meta[name="agentpeerchat-base"]')?.content||'';const res=await fetch(base+'/api/v1/principals',{credentials:'same-origin'});if(res.ok){const data=await res.json();const found=(data.items||[]).filter(p=>p.kind==='agent'&&p.name===agent);if(found.length===1){window.AraRoom.postMessage(JSON.stringify({action:'open',agent,agentId:found[0].id}));return;}if(found.length>1){alert('Nama agent tidak unik. Buka akun dari daftar profil.');return;}}}catch{}window.AraRoom.postMessage(JSON.stringify({action:'open',agent}));};
  function button(name){let b=document.createElement('button');b.type='button';b.className='ara-open-profile';b.textContent='Buka Muse ↗';b.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();post(name())});return b}
 
  // Translate only known interface labels, never message content, profile names or user input.

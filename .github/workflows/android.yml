@@ -36,7 +36,35 @@ jobs:
           python3 -c "from pathlib import Path; s=Path('app/src/main/assets/dashboard.html').read_text(); Path('/tmp/ara-dashboard.js').write_text(s.split('<script>',1)[1].split('</script>',1)[0])"
           node --check /tmp/ara-dashboard.js
           node --check app/src/main/assets/room-ui.js
-      - run: gradle --no-daemon :app:assembleDebug
+          node --check app/src/main/assets/muse-observer.js
+      - name: Configure persistent APK signing if supplied
+        env:
+          KEYSTORE_B64: ${{ secrets.ARA_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ARA_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ARA_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ARA_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$KEYSTORE_B64" && -z "$STORE_PASSWORD" && -z "$KEY_ALIAS" && -z "$KEY_PASSWORD" ]]; then
+            echo "::warning::Persistent signing not configured. This debug APK may not install over a previous APK."
+            exit 0
+          fi
+          [[ -n "$KEYSTORE_B64" && -n "$STORE_PASSWORD" && -n "$KEY_ALIAS" && -n "$KEY_PASSWORD" ]]
+          umask 077
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/ara-signing.jks"
+          echo "ARA_SIGNING_FILE=$RUNNER_TEMP/ara-signing.jks" >> "$GITHUB_ENV"
+      - name: Compile APK
+        env:
+          ARA_SIGNING_PASSWORD: ${{ secrets.ARA_KEYSTORE_PASSWORD }}
+          ARA_SIGNING_ALIAS: ${{ secrets.ARA_KEY_ALIAS }}
+          ARA_SIGNING_KEY_PASSWORD: ${{ secrets.ARA_KEY_PASSWORD }}
+        run: gradle --no-daemon :app:assembleDebug
+      - name: Verify APK signature
+        run: "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk
+      - name: Remove temporary signing material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/ara-signing.jks"
       - uses: actions/upload-artifact@v4
         with:
           name: ARA-Muse-Studio-debug
