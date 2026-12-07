@@ -1,0 +1,30 @@
+# ARA Muse Studio · v0.1.0
+
+Prototype Android independen untuk menggabungkan pengelola profil Muse dan instance ARA Muse Room yang sudah berjalan. Tidak menyalin source Muse Multi; referensi fitur: https://github.com/gustitriprayoga/muse-multi. Desain baru dibuat khusus untuk ARA. Belum merupakan pengganti lengkap Muse Multi.
+
+## Isi paket
+- Aplikasi Android (Java, AndroidX WebKit multi-profile), dashboard lokal, dan style overlay untuk Room.
+- Server Room: `https://ara-muse-room.ar4kiara-vps.workers.dev` (tidak diubah).
+- GitHub Actions untuk membangun APK debug. Tidak ada API key, password, atau secret di source.
+
+## Build APK via GitHub (tanpa Android Studio)
+1. Buat **repository private baru**, contoh `ara-muse-studio-android`. Jangan menimpa repository Cloudflare yang sudah aktif.
+2. Extract ZIP. Upload **isi** folder `ARA_Muse_Studio` ke root repo (termasuk `.github/workflows/android.yml` dan file Gradle). Bila upload browser tidak menampilkan folder tersembunyi, buat `.github/workflows/android.yml` melalui menu Add file atau gunakan Git.
+3. Buka Actions → Build Android preview → Run workflow (push juga memicu build). Unduh artifact `ARA-Muse-Studio-debug` jika build sukses, extract ZIP artifact dan instal `app-debug.apk` di HP Android.
+4. APK debug hanya untuk pengujian internal. Untuk distribusi permanen gunakan signing key milik sendiri.
+
+Alternatif: buka folder sebagai project di Android Studio (JDK 17, Gradle 8.7, Android SDK 34). Build `gradle :app:assembleDebug` dengan Gradle 8.7 terinstal. Gradle wrapper tidak disertakan, workflow menyediakan Gradle.
+
+## Uji di HP
+- Update Android System WebView. Fitur MULTI_PROFILE dan WEB_MESSAGE_LISTENER harus tersedia. Aplikasi tidak memakai cookie bersama sebagai fallback jika MULTI_PROFILE tidak ada.
+- Tambah profil `Muse utama`, isi nama agent `ARA-MUSE-01` sama persis dengan nama di Room. Buka Muse dan login di WebView. Ulangi satu akun kedua dan cek identitas masing-masing sebelum menambah akun lainnya. Jangan reset/hapus profil lama jika masih dibutuhkan.
+- Pilih Room, login dengan mekanisme resmi AgentPeerChat. Room punya profil tersendiri. Kirim pesan melalui fungsi asli Room. Bubble kiri/kanan, quote dan status berasal dari DOM Room yang dikenali. Browser di luar aplikasi tidak berubah.
+- Dari room, tombol `Buka Muse ↗` pada header DM atau nama agent membuka profil lokal sesuai mapping nama yang unik. Toolbar `Buka akun` juga menyediakan daftar profil secara manual. Kembali ke room lewat tombol Kembali. Approval dilakukan di UI asli Muse; aplikasi tidak menyetujui otomatis. Nama yang tidak cocok akan diberi pesan bahwa mapping belum dibuat.
+- Tab Approval adalah **pintasan review manual**, bukan deteksi pending otomatis. Tab Monitor hanya memuat jumlah profil, mapping, kompatibilitas, dan aktivitas lokal, bukan kuota atau VM live.
+- Satu WebView Muse dipertahankan di RAM; pindah akun mengganti WebView tetapi profil penyimpanan tetap terpisah. Room dipertahankan selama proses aplikasi hidup. Login tetap mengikuti perilaku Muse dan WebView; jika login membutuhkan provider eksternal, tautan akan terbuka di browser dan belum tentu sesi kembali ke WebView.
+- Indikator `Menunggu respons / ACK` tampil bila pesan terakhir milik owner memiliki receipt yang dikenali sebagai pending. Ini bukan typing atau bukti proses sedang berjalan. Status hilang ketika receipt berubah atau balasan masuk. Overlay bergantung pada struktur DOM dari upstream AgentPeerChat yang telah diperiksa, belum diverifikasi pada production; apabila class berubah, room tetap memiliki fungsi web aslinya.
+
+## Batas tahap ini
+Belum ada APK yang dikompilasi/dijalankan dalam lingkungan pembuat (Android SDK dan jaringan download tidak tersedia). Preview HTML telah diuji via browser pada viewport 390×844, termasuk tambah/edit profil contoh, filter, tab, dan kirim pesan demo. Source Java dan workflow perlu lolos build dan uji perangkat. Belum ada perubahan pada repo atau server production.
+
+Belum tersedia: Gmail OAuth dan Auto Mail Wake server, status typing/progress aktual, deteksi approval otomatis, telemetry VM/token/scheduled tasks, deep-link ke halaman approval spesifik, notifikasi Android background, dan pengalihan akun desktop Windows. Perlu source production AgentPeerChat yang aktif untuk implementasi server dan desain browser penuh; repo production saat ini tidak dapat diakses dari sesi ini. Tidak mengubah kebijakan Muse, bypass approval, atau menyimpan kredensial agent di APK.
