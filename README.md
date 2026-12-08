@@ -72,3 +72,7 @@ Raise shared header refresh by 10 CSS px total (6 more than v0.2.5). The Obrolan
 ## v0.2.7
 
 Open the existing Room WebView directly from the Obrolan tab when the native bridge is ready. The intermediate entry card remains only as a fallback if the bridge is unavailable. Room requires its own owner session; Muse account login is independent. Existing Room session, profile storage, sync position and permanent signing are unchanged.
+
+## v0.2.8 — Unified compact Room theme
+
+Replace competing dark and light injected CSS with a single scoped cream/teal theme matching Studio. Conversation list hero, cards, compact language selector, chat bubbles, reply quotes, actions, composer, login and settings retain existing server behavior. Disable algorithmic WebView darkening for Room where supported. Existing server and database untouched. Added offline style-injection checks; real authenticated Android rendering remains to be verified.

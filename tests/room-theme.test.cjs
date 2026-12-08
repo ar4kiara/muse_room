@@ -1,0 +1,10 @@
+const fs=require('node:fs'),assert=require('node:assert/strict'),vm=require('node:vm');
+const source=fs.readFileSync('app/src/main/assets/room-ui.js','utf8');
+let style,installed=false;
+const document={documentElement:{classList:{add(v){installed=v==='ara-room';}}},head:{appendChild(v){style=v;}},createElement(){return{}},addEventListener(){},readyState:'loading'};
+vm.runInNewContext(source,{location:{origin:'https://ara-muse-room.ar4kiara-vps.workers.dev'},window:{},document,localStorage:{getItem(){return 'id'}}});
+assert.ok(installed);assert.equal(style.id,'ara-room-ui');
+for(const token of ['html.ara-room .app-topbar','html.ara-room .workspace-heading','html.ara-room .thread-item','html.ara-room #message-list .message-body','html.ara-room #message-list .message-own .message-body','html.ara-room #message-list .message-quote','html.ara-room #chat-active .composer','html.ara-room .form-card','html.ara-room #ara-language','#faf4df','#d5eee4','justify-content:flex-end!important'])assert.ok(style.textContent.includes(token),token);
+assert.ok(!style.textContent.includes('--ara-bg:#0e191f'));
+assert.match(source,/postMessage/);assert.match(source,/ara-actions-open/);
+console.log('Room theme installation, scoped palette and chat layout checks passed');

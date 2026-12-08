@@ -96,6 +96,7 @@ public class MainActivity extends Activity {
     private void external(Uri u){if("https".equalsIgnoreCase(u.getScheme()))try{startActivity(new Intent(Intent.ACTION_VIEW,u));}catch(Exception e){notifyUser("Tidak dapat membuka link");}}
     private WebView createRemote(boolean isRoom,String profile){
         WebView w=createBase(profile);
+        if(isRoom){w.setBackgroundColor(0xfffaf4df);if(WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING))WebSettingsCompat.setAlgorithmicDarkeningAllowed(w.getSettings(),false);}
         if(!isRoom&&bridge)WebViewCompat.addWebMessageListener(w,"AraMuse",Collections.singleton(MUSE_ORIGIN),(v,msg,src,main,reply)->{
             if(!main||!MUSE_ORIGIN.equals(src.toString())||!MUSE_ORIGIN.equals(origin(Uri.parse(v.getUrl()==null?"":v.getUrl()))))return;
             String owner=ownerOf(profile);if(!owner.isEmpty()&&warm.get(owner)==v)acceptTelemetry(owner,msg.getData());
