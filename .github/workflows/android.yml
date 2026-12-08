@@ -37,6 +37,7 @@ jobs:
           node --check /tmp/ara-dashboard.js
           node --check app/src/main/assets/room-ui.js
           node --check app/src/main/assets/muse-observer.js
+          node tests/quota.test.cjs
       - name: Require permanent APK signing
         env:
           KEYSTORE_B64: ${{ secrets.ARA_KEYSTORE_BASE64 }}
