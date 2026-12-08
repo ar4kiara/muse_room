@@ -37,20 +37,20 @@ jobs:
           node --check /tmp/ara-dashboard.js
           node --check app/src/main/assets/room-ui.js
           node --check app/src/main/assets/muse-observer.js
-      - name: Configure persistent APK signing if supplied
+      - name: Require permanent APK signing
         env:
           KEYSTORE_B64: ${{ secrets.ARA_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.ARA_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ARA_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ARA_KEY_PASSWORD }}
+          EXPECTED_CERT: ${{ secrets.ARA_CERT_SHA256 }}
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -z "$KEYSTORE_B64" && -z "$STORE_PASSWORD" && -z "$KEY_ALIAS" && -z "$KEY_PASSWORD" ]]; then
-            echo "::warning::Persistent signing not configured. This debug APK may not install over a previous APK."
-            exit 0
+          if [[ -z "$KEYSTORE_B64" || -z "$STORE_PASSWORD" || -z "$KEY_ALIAS" || -z "$KEY_PASSWORD" || ! "$EXPECTED_CERT" =~ ^[0-9a-fA-F]{64}$ ]]; then
+            echo "::error::Permanent signing is required. Run SETUP_SIGNING.ps1 once; no random debug APK will be published."
+            exit 1
           fi
-          [[ -n "$KEYSTORE_B64" && -n "$STORE_PASSWORD" && -n "$KEY_ALIAS" && -n "$KEY_PASSWORD" ]]
           umask 077
           printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/ara-signing.jks"
           echo "ARA_SIGNING_FILE=$RUNNER_TEMP/ara-signing.jks" >> "$GITHUB_ENV"
@@ -60,13 +60,21 @@ jobs:
           ARA_SIGNING_ALIAS: ${{ secrets.ARA_KEY_ALIAS }}
           ARA_SIGNING_KEY_PASSWORD: ${{ secrets.ARA_KEY_PASSWORD }}
         run: gradle --no-daemon :app:assembleDebug
-      - name: Verify APK signature
+      - name: Verify pinned APK signing certificate
+        env:
+          EXPECTED_CERT: ${{ secrets.ARA_CERT_SHA256 }}
+        shell: bash
         run: |
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk
+          set -euo pipefail
+          output=$("$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk)
+          printf '%s\n' "$output"
+          actual=$(printf '%s\n' "$output" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          [[ -n "$actual" && "${actual,,}" == "${EXPECTED_CERT,,}" ]] || { echo "::error::APK certificate mismatch; artifact blocked"; exit 1; }
+          echo "Permanent signing certificate verified."
       - name: Remove temporary signing material
         if: always()
         run: rm -f "$RUNNER_TEMP/ara-signing.jks"
       - uses: actions/upload-artifact@v4
         with:
-          name: ARA-Muse-Studio-debug
+          name: ARA-Muse-Studio-signed
           path: app/build/outputs/apk/debug/app-debug.apk
