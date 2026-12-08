@@ -60,3 +60,7 @@ The full quota card remains visible even before successful synchronization. Week
 ## v0.2.4 — Reference monitor refinements
 
 Fixed the compact refresh control geometry (square bounds, zero internal padding, centered icon). Monitor session gauge now uses a 270-degree open arc with multicolor sweep and compact metric pills. Seven-day activity uses fixed-height chart columns, weekday labels, muted zero-activity bars, and profile distribution chips including new accounts. Monitor quota rows use compact text summaries rather than repeated dashboard cards; full dashboard quota details remain unchanged. Existing app ID, signing, profiles, Room and quota synchronization are unchanged. Added monitor fixture checks to CI; device visual validation still required.
+
+## v0.2.5
+
+Raise the circular refresh control by 4 CSS pixels on the shared Accounts and Monitor header. No changes to Room, profile storage, telemetry, application ID or signing.
