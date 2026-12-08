@@ -68,3 +68,7 @@ Raise the circular refresh control by 4 CSS pixels on the shared Accounts and Mo
 ## v0.2.6
 
 Raise shared header refresh by 10 CSS px total (6 more than v0.2.5). The Obrolan tab now renders its real Room entry card with a prominent Buka Room button and mapping count, then opens the existing isolated Room WebView. Native Room toolbar adds reload. No change to server, signing or stored accounts. Added offline Room-entry checks.
+
+## v0.2.7
+
+Open the existing Room WebView directly from the Obrolan tab when the native bridge is ready. The intermediate entry card remains only as a fallback if the bridge is unavailable. Room requires its own owner session; Muse account login is independent. Existing Room session, profile storage, sync position and permanent signing are unchanged.
