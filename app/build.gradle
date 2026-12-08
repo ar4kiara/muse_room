@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
  namespace 'com.ara.musestudio'
  compileSdk 34
- defaultConfig { applicationId 'com.ara.musestudio'; minSdk 26; targetSdk 34; versionCode 8; versionName '0.2.3' }
+ defaultConfig { applicationId 'com.ara.musestudio'; minSdk 26; targetSdk 34; versionCode 9; versionName '0.2.4' }
  def signingFile = System.getenv('ARA_SIGNING_FILE')
  if (signingFile) {
    signingConfigs { persistent { storeFile file(signingFile); storePassword System.getenv('ARA_SIGNING_PASSWORD'); keyAlias System.getenv('ARA_SIGNING_ALIAS'); keyPassword System.getenv('ARA_SIGNING_KEY_PASSWORD') } }
