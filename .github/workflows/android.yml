@@ -39,6 +39,7 @@ jobs:
           node --check app/src/main/assets/muse-observer.js
           node tests/quota.test.cjs
           node tests/monitor.test.cjs
+          node tests/room-entry.test.cjs
       - name: Require permanent APK signing
         env:
           KEYSTORE_B64: ${{ secrets.ARA_KEYSTORE_BASE64 }}

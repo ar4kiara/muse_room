@@ -64,3 +64,7 @@ Fixed the compact refresh control geometry (square bounds, zero internal padding
 ## v0.2.5
 
 Raise the circular refresh control by 4 CSS pixels on the shared Accounts and Monitor header. No changes to Room, profile storage, telemetry, application ID or signing.
+
+## v0.2.6
+
+Raise shared header refresh by 10 CSS px total (6 more than v0.2.5). The Obrolan tab now renders its real Room entry card with a prominent Buka Room button and mapping count, then opens the existing isolated Room WebView. Native Room toolbar adds reload. No change to server, signing or stored accounts. Added offline Room-entry checks.
