@@ -48,3 +48,7 @@ Independent implementation: LRU cache of three Muse WebViews, isolated cookies, 
 ## v0.2.1 — Reference-aligned profile controls
 
 Six circular accent swatches, selectable checkmark, create-and-open profile, collapsible optional Room mapping, compact account card with overflow menu, warm-state accent, usage summary, and an independently implemented two-row floating quick toolbar with vector icons and yellow shortcut chips. Existing profile IDs and stored cookies are unchanged. Device visual/interaction tests remain required.
+
+## v0.2.2 — Monitor, profile lifecycle and Room linking
+
+Monitor follows the reference component order: metadata pills, yellow session summary with ring, account operations, teal weekly activity/distribution, pastel telemetry tiles and token summaries. Add-account no longer requests a Room agent ID. Sign in to Room first, return to Accounts, choose the overflow menu > Hubungkan Room, then select an existing agent. Reset atomically records a fresh WebView profile name while preserving the account ID and mapping; deletion removes the selected local account. Old profiles are queued for cleanup before profile loading on a later process start because AndroidX ProfileStore cannot delete profiles already loaded into memory. Cookie/storage cleanup is also attempted immediately. No server-side account or message deletion. Device-level testing remains required.
