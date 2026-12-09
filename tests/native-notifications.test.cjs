@@ -1,0 +1,12 @@
+const fs=require('node:fs'),assert=require('node:assert/strict');
+const dir='app/src/main/java/com/ara/musestudio/';
+const read=name=>fs.readFileSync(dir+name+'.java','utf8');
+const main=read('MainActivity'),svc=read('KeepAliveService'),slots=read('BackgroundSlots'),n=read('RoomNotifier');
+assert.match(main,/onStop\(\).*?KeepAliveService.setActivityVisible\(false\)/s);
+assert.match(main,/onResume\(\).*?KeepAliveService.setActivityVisible\(true\)/s);
+assert.doesNotMatch(main,/onDestroy\(\)\{resumed=false;stopService/);
+assert.match(svc,/new BackgroundSlots\(this\)/);assert.match(slots,/new WebView\(context\)/);
+assert.match(n,/include_acked=1/);assert.match(n,/IMPORTANCE_HIGH/);assert.match(n,/RemoteInput/);
+assert.match(n,/setInstanceFollowRedirects\(false\)/);assert.match(n,/owner.equals\(who\(cookie\)\)/);
+assert.doesNotMatch(n,/\/ack["']/);
+console.log('Native notification and background handoff wiring checks passed.');

@@ -6,7 +6,7 @@ const manifest=fs.readFileSync(base+'AndroidManifest.xml','utf8');
 const html=fs.readFileSync(base+'assets/dashboard.html','utf8');
 assert.match(java,/MAX_WARM=3, MAX_PINNED=9/);assert.match(java,/if\(!retained\(muse\)\)muse.onPause/);
 assert.match(java,/stopService\(new Intent\(this,KeepAliveService.class\)\)/);
-assert.match(manifest,/foregroundServiceType="specialUse"/);assert.match(manifest,/stopWithTask="true"/);
+assert.match(manifest,/foregroundServiceType="specialUse"/);assert.match(manifest,/stopWithTask="false"/);
 assert.match(html,/data-action="keepSlot"/);assert.match(html,/data-action="keepToggle"/);
 function elem(text,label=''){return {innerText:text,getClientRects:()=>[1],getAttribute:n=>n==='aria-label'?label:'',querySelectorAll:()=>[],contains:()=>false,parentElement:null};}
 const yes=elem('Allow once'),no=elem('Deny'),card=elem('Permission required. Allow once Deny','permission request'),body=elem('');yes.parentElement=no.parentElement=card;card.parentElement=body;card.querySelectorAll=()=>[yes,no];
