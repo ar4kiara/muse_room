@@ -94,6 +94,23 @@
     finally{quotaBusy=false;}
   }
   window.araRefreshQuota=refreshQuota;
+  function approvalCards(){
+    const controls=[...document.querySelectorAll('button,[role="button"]')].filter(visible);
+    const allow=/^(allow(?: once| always)?|approve|approve once|accept|confirm|izinkan(?: sekali| selalu)?|setujui|konfirmasi)$/i;
+    const deny=/^(deny|reject|decline|cancel|don't allow|do not allow|tolak|batal|jangan izinkan)$/i;
+    const found=new Set();
+    for(const b of controls){
+      if(!allow.test(txt(b)))continue;
+      let card=b.parentElement;
+      for(let depth=0;card&&depth<5&&card!==document.body;depth++,card=card.parentElement){
+        const label=(card.getAttribute('data-testid')||'')+' '+(card.getAttribute('aria-label')||'')+' '+txt(card);
+        if(!/approval|permission|request access|requires? (?:your )?(?:approval|permission)|persetujuan|izin|otorisasi/i.test(label)||label.length>4500)continue;
+        if([...card.querySelectorAll('button,[role="button"]')].some(x=>visible(x)&&deny.test(txt(x)))){found.add(card);break;}
+      }
+    }
+    return [...found].filter(a=>![...found].some(b=>a!==b&&a.contains(b)));
+  }
+  window.araScanApprovals=()=>scan(true);
   function scan(force=false){
     const result={type:'snapshot',...session};
     const identity=document.querySelector('header [data-testid*="user"],[data-testid="hatch-status-panel-sliding-surface"] [data-testid*="identity"]');
@@ -105,6 +122,7 @@
       const heading=[...panel.querySelectorAll('h2,h3,h4,[role="heading"]')].find(e=>/scheduled tasks?|tugas terjadwal/i.test(txt(e)));
       if(heading){const section=heading.nextElementSibling;if(section)result.tasks=[...section.querySelectorAll('li,[role="listitem"],p')].map(e=>clean(txt(e))).filter(Boolean).slice(0,30);}
     }
+    const cards=approvalCards();if(cards.length)result.approvals=Math.max(result.approvals||0,cards.length);else if(!Object.prototype.hasOwnProperty.call(result,'approvals'))result.approvalUnknown=true;
     if(Date.now()-quotaAt>10000)publishQuota(quota());
     const key=JSON.stringify(result);if(Object.keys(result).length>1&&(force||key!==last)){last=key;emit(result);}
     const msgs=[...document.querySelectorAll('[aria-label*="Assistant message" i],[data-testid*="assistant-message" i]')];
@@ -129,6 +147,7 @@
   const shortcuts={chat:'hatch-chat-switcher-trigger',search:'hatch-nav-search',settings:'hatch-dock-more',quota:'hatch-dock-more'};
   window.araMuseAction=function(action){
     if(action==='approval'){
+      const card=approvalCards()[0];if(card){card.scrollIntoView({block:'center'});scan(true);return true;}
       const candidates=[...document.querySelectorAll('button,[role="button"]')].filter(visible);
       const b=candidates.find(e=>/^(approvals?|persetujuan)(\s*\(?\d+\)?)?$/i.test(txt(e))||/approval/i.test(e.getAttribute('aria-label')||''));
       if(b){b.click();return true;}scan(true);return false;
@@ -139,7 +158,7 @@
     if(action==='quota'){scan(true);return !!quota();}return false;
   };
   function schedule(){clearTimeout(timer);timer=setTimeout(scan,700)}
-  function start(){if(!document.documentElement)return;new MutationObserver(schedule).observe(document.documentElement,{childList:true,subtree:true,characterData:true});setTimeout(()=>{scan(true);settled=true;refreshQuota();},2200);setTimeout(()=>refreshQuota(),65000);}
+  function start(){if(!document.documentElement)return;setInterval(()=>scan(true),40000);new MutationObserver(schedule).observe(document.documentElement,{childList:true,subtree:true,characterData:true});setTimeout(()=>{scan(true);settled=true;refreshQuota();},2200);setTimeout(()=>refreshQuota(),65000);}
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshQuota();});
   window.addEventListener('focus',()=>refreshQuota());

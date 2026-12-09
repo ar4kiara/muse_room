@@ -41,6 +41,7 @@ jobs:
           node tests/monitor.test.cjs
           node tests/room-entry.test.cjs
           node tests/room-theme.test.cjs
+          node tests/keep-alive.test.cjs
       - name: Require permanent APK signing
         env:
           KEYSTORE_B64: ${{ secrets.ARA_KEYSTORE_BASE64 }}
