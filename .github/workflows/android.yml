@@ -43,6 +43,7 @@ jobs:
           node tests/room-theme.test.cjs
           node tests/keep-alive.test.cjs
           node tests/native-notifications.test.cjs
+          node tests/wake-pilot.test.cjs
       - name: Require permanent APK signing
         env:
           KEYSTORE_B64: ${{ secrets.ARA_KEYSTORE_BASE64 }}

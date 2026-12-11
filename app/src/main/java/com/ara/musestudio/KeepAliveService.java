@@ -11,6 +11,7 @@ import java.util.*;
 public final class KeepAliveService extends Service {
     static volatile boolean running=false;
     static volatile String notificationStatus="Belum diperiksa";
+    static volatile String wakeStatus="Nonaktif";
     private static final String CHANNEL="keep_slots";
     private static KeepAliveService instance;
     private static boolean activityVisible=true;
@@ -18,11 +19,13 @@ public final class KeepAliveService extends Service {
     private final Handler ui=new Handler(Looper.getMainLooper());
     private RoomNotifier notifier;
     private BackgroundSlots slots;
+    private WakePilot wakePilot;
     private final Runnable tick=new Runnable(){public void run(){
         if(!running)return;
         android.content.SharedPreferences prefs=getSharedPreferences("MainActivity",MODE_PRIVATE);
         boolean enabled=prefs.getBoolean("roomNotifications",true);
         if(enabled)notifier.poll();else notificationStatus="Nonaktif";
+        if(wakePilot!=null)wakePilot.poll();
         syncSlots();
         ui.postDelayed(this,30000);
     }};
@@ -36,7 +39,7 @@ public final class KeepAliveService extends Service {
         try{slots.sync(new JSONArray(p.getString("profiles","[]")),slotUrls);}catch(Exception ignored){}
     }
     @Override public void onCreate(){
-        super.onCreate();instance=this;notifier=new RoomNotifier(this);slots=new BackgroundSlots(this);
+        super.onCreate();instance=this;notifier=new RoomNotifier(this);slots=new BackgroundSlots(this);wakePilot=new WakePilot(this);
         NotificationManager manager=getSystemService(NotificationManager.class);
         manager.createNotificationChannel(new NotificationChannel(CHANNEL,"Layanan ARA Muse",NotificationManager.IMPORTANCE_LOW));
         RoomNotifier.createChannel(this);
@@ -52,6 +55,6 @@ public final class KeepAliveService extends Service {
         ui.removeCallbacks(tick);ui.post(tick);
         return START_NOT_STICKY;
     }
-    @Override public void onDestroy(){running=false;notificationStatus="Layanan berhenti";ui.removeCallbacksAndMessages(null);if(slots!=null)slots.clear();if(notifier!=null)notifier.close();if(instance==this)instance=null;stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
+    @Override public void onDestroy(){running=false;notificationStatus="Layanan berhenti";ui.removeCallbacksAndMessages(null);if(slots!=null)slots.clear();if(notifier!=null)notifier.close();if(wakePilot!=null)wakePilot.close();if(instance==this)instance=null;stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
     @Override public IBinder onBind(Intent intent){return null;}
 }

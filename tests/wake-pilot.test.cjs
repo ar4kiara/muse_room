@@ -1,0 +1,11 @@
+const fs=require('node:fs'),assert=require('node:assert/strict');
+const root='app/src/main/java/com/ara/musestudio/';
+const pilot=fs.readFileSync(root+'WakePilot.java','utf8'),main=fs.readFileSync(root+'MainActivity.java','utf8'),service=fs.readFileSync(root+'KeepAliveService.java','utf8');
+assert.match(pilot,/mailbox\?status=pending&limit=20/);assert.match(pilot,/ownerId.equals\(m.optString\("sender_id"\)\)/);
+assert.match(pilot,/System.currentTimeMillis\(\)-created<20000/);
+assert.match(pilot,/if\(!state.contains\(k\)\)/);
+assert.match(pilot,/putLong\(k,seq\).*?request\(MUSE,"\/api\/hatch\/vm\/wake"/s);
+assert.match(pilot,/setInstanceFollowRedirects\(false\)/);
+assert.doesNotMatch(pilot,/\/chat\/stream|\/messages.*ack|autoApprove/);
+assert.match(main,/wakePilotEnabled\(\)/);assert.match(service,/wakePilot.poll\(\)/);
+console.log('Auto Wake opt-in, owner scope, grace and durable one-attempt wiring checks passed.');
