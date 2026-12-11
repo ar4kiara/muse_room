@@ -144,11 +144,81 @@ public class MainActivity extends Activity {
     }
     private void saveKeep(){getPreferences(MODE_PRIVATE).edit().putBoolean("keepEnabled",keepEnabled).putBoolean("keepScreen",keepScreen).apply();save();}
     private boolean wakePilotEnabled(){return !getPreferences(MODE_PRIVATE).getString("wakePilotId","").isEmpty();}
-    private void toggleWakePilot(JSONObject a){
-        if(a==null)return;String id=a.optString("id"),old=getPreferences(MODE_PRIVATE).getString("wakePilotId","");
-        if(id.equals(old)){getPreferences(MODE_PRIVATE).edit().remove("wakePilotId").commit();syncService();renderHome();return;}
-        if(!"raeye".equalsIgnoreCase(a.optString("agent"))||!a.optString("agentId").matches("agt_[A-Za-z0-9_-]{1,100}")||!hasCookies(id)){notifyUser("Pilot hanya untuk raeye yang sudah login dan dipetakan ke Room.");return;}
-        new AlertDialog.Builder(this).setTitle("Aktifkan Auto Wake raeye?").setMessage("Gunakan sesi Muse dan Room yang sudah login. Pesan baru Owner yang tertunda akan memicu maksimal satu permintaan wake per nomor pesan. Pesan lama tidak diproses ulang. Ini percobaan; tidak mengirim prompt tambahan. Android harus tetap menjalankan layanan.").setNegativeButton("Batal",null).setPositiveButton("Aktifkan",(d,k)->{getPreferences(MODE_PRIVATE).edit().putString("wakePilotId",id).putString("wakePilotRun",UUID.randomUUID().toString()).commit();syncService();renderHome();}).show();
+    private boolean wakeSetupBusy=false;
+    private void toggleWakePilot(JSONObject ignored){
+        if(wakePilotEnabled()){
+            getPreferences(MODE_PRIVATE).edit().remove("wakePilotId").remove("wakePilotRun").commit();
+            KeepAliveService.wakeStatus="Nonaktif";syncService();renderHome();return;
+        }
+        if(wakeSetupBusy)return;
+        if(!isolated){notifyUser("Perangkat belum mendukung profil WebView terisolasi.");return;}
+        final ArrayList<String> labels=new ArrayList<>(),ids=new ArrayList<>();
+        int suggested=-1;
+        for(int i=0;i<accounts.length();i++){
+            JSONObject a=accounts.optJSONObject(i);if(a==null)continue;
+            String id=a.optString("id");if(!hasCookies(id))continue;
+            if("raeye".equalsIgnoreCase(a.optString("agent"))||a.optString("label").toLowerCase(Locale.ROOT).replace("-","").replace(" ","").startsWith("raeye"))suggested=ids.size();
+            ids.add(id);labels.add(a.optString("label")+"\n"+(a.optString("agent").isEmpty()?"Belum terhubung ke Room":"Room: "+a.optString("agent")));
+        }
+        if(ids.isEmpty()){new AlertDialog.Builder(this).setTitle("Auto Wake belum dapat diaktifkan").setMessage("Tidak ada profil Muse dengan sesi tersimpan. Buka profil Muse yang sesuai dahulu. Profil dan login yang sudah ada tidak dihapus.").setPositiveButton("OK",null).show();return;}
+        final int[] selected={suggested>=0?suggested:0};
+        new AlertDialog.Builder(this).setTitle("Auto Wake · Pilih profil Muse")
+            .setSingleChoiceItems(labels.toArray(new String[0]),selected[0],(d,n)->selected[0]=n)
+            .setNegativeButton("Batal",null).setPositiveButton("Lanjut",(d,n)->loadWakeAgent(ids.get(selected[0]))).show();
+    }
+    private void loadWakeAgent(String localId){
+        if(wakeSetupBusy||wakePilotEnabled())return;
+        JSONObject a=find(localId);if(a==null||!hasCookies(localId)){notifyUser("Profil Muse tidak tersedia.");return;}
+        String cookie=WakePilot.cookies("ara_room_v1",ROOM);
+        if(cookie.isEmpty()){wakeSetupError("Sesi Room belum ditemukan di profil Obrolan. Buka Obrolan yang sudah ada; login kembali hanya jika sesi memang berakhir.");return;}
+        wakeSetupBusy=true;KeepAliveService.wakeStatus="Mengambil agent dari Room…";renderHome();
+        io.submit(()->{
+            JSONArray result=null;String error=null;
+            try{result=WakePilot.activePilotAgents(cookie);}catch(Exception e){error=e.getMessage();}
+            final JSONArray items=result;final String failure=error;
+            ui.post(()->{
+                wakeSetupBusy=false;if(isDestroyed()||isFinishing())return;
+                if(wakePilotEnabled())return;
+                if(failure!=null){wakeSetupError(failure);return;}
+                if(!cookie.equals(WakePilot.cookies("ara_room_v1",ROOM))){wakeSetupError("Sesi Room berubah. Coba Aktifkan Auto Wake lagi.");return;}
+                if(!"home".equals(screen)){KeepAliveService.wakeStatus="Nonaktif · buka Sesi untuk melanjutkan";renderHome();return;}
+                if(items==null||items.length()==0){wakeSetupError("Agent raeye aktif tidak ditemukan di Room ini. Tidak ada agent baru yang dibuat.");return;}
+                final ArrayList<String> names=new ArrayList<>(),agentIds=new ArrayList<>();
+                for(int i=0;i<items.length();i++){JSONObject agent=items.optJSONObject(i);if(agent==null)continue;names.add(agent.optString("name"));agentIds.add(agent.optString("id"));}
+                if(names.isEmpty()){wakeSetupError("Agent raeye tidak tersedia.");return;}
+                KeepAliveService.wakeStatus="Nonaktif · pilih agent Room";renderHome();
+                final int[] selected={0};
+                new AlertDialog.Builder(this).setTitle("Auto Wake · Pilih agent Room")
+                    .setSingleChoiceItems(names.toArray(new String[0]),0,(d,n)->selected[0]=n)
+                    .setNegativeButton("Batal",null).setPositiveButton("Lanjut",(d,n)->confirmWakeMapping(localId,agentIds.get(selected[0]),names.get(selected[0]))).show();
+            });
+        });
+    }
+    private void wakeSetupError(String message){
+        KeepAliveService.wakeStatus="Nonaktif · "+message;renderHome();
+        new AlertDialog.Builder(this).setTitle("Auto Wake").setMessage(message).setPositiveButton("OK",null).show();
+    }
+    private void confirmWakeMapping(String localId,String agentId,String name){
+        JSONObject a=find(localId);
+        if(a==null||!hasCookies(localId)||!"raeye".equalsIgnoreCase(name)||!agentId.matches("agt_[A-Za-z0-9_-]{1,100}")){wakeSetupError("Profil atau agent tidak valid.");return;}
+        for(int i=0;i<accounts.length();i++){
+            JSONObject other=accounts.optJSONObject(i);if(other==null||localId.equals(other.optString("id")))continue;
+            if(agentId.equals(other.optString("agentId"))||name.equalsIgnoreCase(other.optString("agent"))){wakeSetupError("Agent raeye sudah terhubung ke profil "+other.optString("label")+". Pilih profil tersebut agar sesi tidak tertukar.");return;}
+        }
+        String old=a.optString("agent");
+        String change=old.isEmpty()||old.equalsIgnoreCase(name)?"":"\nPemetaan lokal sebelumnya ("+old+") akan diganti.";
+        new AlertDialog.Builder(this).setTitle("Aktifkan Auto Wake?")
+            .setMessage("Profil Muse: "+a.optString("label")+"\nAgent Room: "+name+change+"\n\nPastikan keduanya merupakan akun yang sama. Sesi login dan riwayat Room tetap utuh. Pilot hanya membangunkan VM untuk pesan Owner yang baru dan belum diproses, tanpa prompt tambahan.")
+            .setNegativeButton("Batal",null).setPositiveButton("Aktifkan",(d,n)->{
+                if(wakePilotEnabled()||find(localId)!=a||!hasCookies(localId)){wakeSetupError("Profil berubah. Coba kembali.");return;}
+                String oldName=a.optString("agent"),oldId=a.optString("agentId");
+                try{
+                    a.put("agent",name);a.put("agentId",agentId);
+                    boolean saved=getPreferences(MODE_PRIVATE).edit().putString("profiles",accounts.toString()).putString("wakePilotId",localId).putString("wakePilotRun",UUID.randomUUID().toString()).commit();
+                    if(!saved){a.put("agent",oldName);a.put("agentId",oldId);wakeSetupError("Pengaturan tidak berhasil disimpan.");return;}
+                    KeepAliveService.wakeStatus="Memeriksa sesi Room dan raeye…";syncService();renderHome();
+                }catch(JSONException e){wakeSetupError("Pemetaan tidak berhasil disimpan.");}
+            }).show();
     }
     private void syncService(){
         if(roomNotifications||wakePilotEnabled()||(keepEnabled&&!pinned.isEmpty())){try{startForegroundService(new Intent(this,KeepAliveService.class));}catch(Exception e){notifyUser("Layanan background belum dapat dimulai.");}}else stopService(new Intent(this,KeepAliveService.class));
@@ -219,7 +289,7 @@ public class MainActivity extends Activity {
             renderHome();notifyUser(reset?"Sesi direset. Silakan login ulang.":"Profil lokal dihapus.");return true;
         }catch(Exception ex){notifyUser("Perubahan profil gagal: "+ex.getClass().getSimpleName());return false;}
     }
-    private void chooseMapping(JSONObject a){mappingTarget=a.optString("id");if(room==null||room.getUrl()==null||!ROOM.equals(origin(Uri.parse(room.getUrl())))){notifyUser("Masuk ke Room terlebih dahulu, lalu kembali ke Opsi akun > Hubungkan Room.");mappingTarget="";return;}final String target=mappingTarget;room.evaluateJavascript("(async()=>{try{const b=document.querySelector('meta[name=\\\"agentpeerchat-base\\\"]')?.content||'';const r=await fetch(b+'/api/v1/principals?limit=100',{credentials:'same-origin'});if(!r.ok)return;const d=await r.json();window.AraRoom?.postMessage(JSON.stringify({action:'directory',items:(d.items||[]).filter(x=>x.kind==='agent'&&x.active!==false).map(x=>({id:x.id,name:x.name}))}));}catch{}})()",null);ui.postDelayed(()->{if(target.equals(mappingTarget)){mappingTarget="";notifyUser("Daftar agent belum tersedia. Pastikan sudah login ke Room sebagai pemilik.");}},8000);}
+    private void chooseMapping(JSONObject a){mappingTarget=a.optString("id");if(room==null||room.getUrl()==null||!ROOM.equals(origin(Uri.parse(room.getUrl())))){notifyUser("Masuk ke Room terlebih dahulu, lalu kembali ke Opsi akun > Hubungkan Room.");mappingTarget="";return;}final String target=mappingTarget;room.evaluateJavascript("(async()=>{try{const b=document.querySelector('meta[name=\\\"agentpeerchat-base\\\"]')?.content||'';const r=await fetch(b+'/api/v1/principals?limit=100',{credentials:'same-origin'});if(!r.ok)return;const d=await r.json();window.AraRoom?.postMessage(JSON.stringify({action:'directory',items:(d.items||[]).filter(x=>x.kind==='agent'&&(x.active===1||x.active===true)).map(x=>({id:x.id,name:x.name}))}));}catch{}})()",null);ui.postDelayed(()->{if(target.equals(mappingTarget)){mappingTarget="";notifyUser("Daftar agent belum tersedia. Pastikan sudah login ke Room sebagai pemilik.");}},8000);}
     private void showMappingDirectory(JSONArray items){String target=mappingTarget;mappingTarget="";JSONObject a=find(target);if(a==null||!"home".equals(screen))return;ArrayList<String> names=new ArrayList<>(),ids=new ArrayList<>();names.add("Lepas hubungan Room");ids.add("");for(int i=0;i<items.length()&&i<100;i++){JSONObject p=items.optJSONObject(i);if(p==null)continue;String id=p.optString("id"),name=p.optString("name");if(id.isEmpty()||id.length()>100||name.isEmpty()||name.length()>80)continue;names.add(name);ids.add(id);}if(names.size()==1&&a.optString("agentId").isEmpty()&&a.optString("agent").isEmpty()){notifyUser("Belum ada agent aktif di Room.");return;}new AlertDialog.Builder(this).setTitle("Hubungkan "+a.optString("label")).setItems(names.toArray(new String[0]),(d,n)->{try{JSONObject other=byAgent(ids.get(n));if(other!=null&&!target.equals(other.optString("id"))){notifyUser("Agent sudah terhubung ke profil lain.");return;}a.put("agentId",ids.get(n));a.put("agent",n==0?"":names.get(n));save();renderHome();notifyUser(n==0?"Hubungan Room dilepas.":"Agent terhubung.");}catch(Exception e){notifyUser("Pemetaan gagal.");}}).setNegativeButton("Batal",null).show();}
     private void deleteProfile(JSONObject a){retireAccount(a,false);}
     @Override protected void onActivityResult(int r,int c,Intent data){super.onActivityResult(r,c,data);if(r==PICK&&fileCallback!=null){fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(c,data));fileCallback=null;}}

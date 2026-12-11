@@ -21,7 +21,7 @@ final class WakePilot {
     private volatile boolean closed=false;
     WakePilot(Context c){prefs=c.getSharedPreferences("MainActivity",Context.MODE_PRIVATE);state=c.getSharedPreferences("wake_pilot",Context.MODE_PRIVATE);}
     private boolean current(String id,String run){return !closed&&id.equals(prefs.getString("wakePilotId",""))&&run.equals(prefs.getString("wakePilotRun",""));}
-    private static String cookies(String profile,String origin){
+    static String cookies(String profile,String origin){
         try{if(!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE))return "";Profile p=ProfileStore.getInstance().getProfile(profile);String s=p==null?null:p.getCookieManager().getCookie(origin);return s==null?"":s;}catch(Exception e){return "";}
     }
     private static final class HttpFailure extends IOException{final int code;HttpFailure(int code){super("HTTP "+code);this.code=code;}}
@@ -45,9 +45,24 @@ final class WakePilot {
             }
         }finally{c.disconnect();}
     }
+    /** Fetch the existing active Room agent without creating agents or requesting login credentials. */
+    static JSONArray activePilotAgents(String cookie)throws Exception{
+        try{
+            JSONObject me=request(ROOM,"/api/v1/me",cookie,null).getJSONObject("principal");
+            if(!"owner".equals(me.optString("kind")))throw new IOException("Sesi Obrolan bukan Owner. Gunakan sesi ARA ADMIN yang sudah ada.");
+            JSONArray all=request(ROOM,"/api/v1/principals",cookie,null).getJSONArray("items"),matches=new JSONArray();
+            for(int i=0;i<all.length();i++){
+                JSONObject a=all.optJSONObject(i);if(a==null)continue;
+                if("agent".equals(a.optString("kind"))&&"raeye".equalsIgnoreCase(a.optString("name"))&&(a.optInt("active",0)==1||a.optBoolean("active",false))&&a.optString("id").matches("agt_[A-Za-z0-9_-]{1,100}"))matches.put(new JSONObject().put("id",a.optString("id")).put("name",a.optString("name")));
+            }
+            return matches;
+        }catch(HttpFailure e){throw new IOException(e.code==401?"Sesi Room berakhir (HTTP 401). Buka Obrolan untuk memperbaruinya.":"Room tidak dapat dibaca (HTTP "+e.code+"). Coba lagi.");}
+        catch(IOException e){if(e.getMessage()!=null&&e.getMessage().startsWith("Sesi Obrolan"))throw e;throw new IOException("Koneksi ke Room gagal. Coba lagi.");}
+        catch(JSONException e){throw new IOException("Data agent Room tidak dapat dibaca.");}
+    }
     void poll(){
         String id=prefs.getString("wakePilotId",""),run=prefs.getString("wakePilotRun","");
-        if(id.isEmpty()||run.isEmpty()){KeepAliveService.wakeStatus="Nonaktif";return;}
+        if(id.isEmpty()||run.isEmpty())return;
         if(closed||!busy.compareAndSet(false,true))return;
         try{
             JSONArray accounts=new JSONArray(prefs.getString("profiles","[]"));JSONObject found=null;

@@ -9,3 +9,15 @@ assert.match(pilot,/setInstanceFollowRedirects\(false\)/);
 assert.doesNotMatch(pilot,/\/chat\/stream|\/messages.*ack|autoApprove/);
 assert.match(main,/wakePilotEnabled\(\)/);assert.match(service,/wakePilot.poll\(\)/);
 console.log('Auto Wake opt-in, owner scope, grace and durable one-attempt wiring checks passed.');
+
+const vm=require('node:vm'),html=fs.readFileSync('app/src/main/assets/dashboard.html','utf8');
+const start=html.indexOf('function wakePilotPanel('),end=html.indexOf('function renderSessions(){',start);
+assert.ok(start>=0&&end>start);const ctx={esc:s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;')};vm.createContext(ctx);vm.runInContext(html.slice(start,end),ctx);
+const unlinked=ctx.wakePilotPanel({accounts:[{id:'one',label:'Ra-Eye',agent:''}],wakePilotId:'',wakePilotStatus:'Nonaktif'});
+assert.match(unlinked,/data-action="wakePilot"/);assert.match(unlinked,/Aktifkan Auto Wake/);
+assert.match(ctx.wakePilotPanel({accounts:[],wakePilotId:''}),/Aktifkan Auto Wake/);
+const enabled=ctx.wakePilotPanel({accounts:[{id:'one',label:'Ra-Eye',agent:'raeye'}],wakePilotId:'one',wakePilotStatus:'Siap'});
+assert.match(enabled,/Matikan/);assert.match(enabled,/Ra-Eye → raeye/);assert.match(enabled,/Siap/);
+assert.match(main,/loadWakeAgent\(ids.get\(selected\[0\]\)\)/);assert.match(pilot,/activePilotAgents\(String cookie\)/);
+assert.match(pilot,/request\(ROOM,"\/api\/v1\/principals",cookie,null\)/);
+console.log('Auto Wake panel remains available with unmapped profiles and uses existing Room directory.');
