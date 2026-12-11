@@ -44,6 +44,7 @@ jobs:
           node tests/keep-alive.test.cjs
           node tests/native-notifications.test.cjs
           node tests/wake-pilot.test.cjs
+          node tests/pending-decision.test.cjs
       - name: Require permanent APK signing
         env:
           KEYSTORE_B64: ${{ secrets.ARA_KEYSTORE_BASE64 }}

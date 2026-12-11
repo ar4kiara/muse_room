@@ -110,6 +110,27 @@
     }
     return [...found].filter(a=>![...found].some(b=>a!==b&&a.contains(b)));
   }
+  // Visible, paired conversational choices. A pending delivery alone never qualifies.
+  function decisionCards(){
+    const controls=[...document.querySelectorAll('button,[role="button"]')].filter(visible);
+    const yes=/^(?:ya[,\s]+(?:proses|lanjutkan|balas|setujui)|yes[,\s]+(?:process|proceed|continue|reply|approve))/i;
+    const no=/^(?:tidak[,\s]+(?:biarkan|tetap|jangan)|no[,\s]+(?:leave|keep|do not|don't))/i;
+    const context=/menunggu keputusan|ditahan untuk keputusan|mau saya proses|(?:pesan|message).{0,100}(?:ditahan|held)|awaiting (?:your )?decision|requires? (?:your )?decision|keep (?:it |the message )?on hold/i;
+    const found=new Set();
+    for(const b of controls){
+      if(!yes.test(txt(b))||b.disabled||b.getAttribute('aria-disabled')==='true')continue;
+      for(let card=b.parentElement,depth=0;card&&card!==document.body&&depth<8;card=card.parentElement,depth++){
+        const content=txt(card);if(content.length>5000||!context.test(content))continue;
+        if([...card.querySelectorAll('button,[role="button"]')].some(x=>visible(x)&&!x.disabled&&x.getAttribute('aria-disabled')!=='true'&&no.test(txt(x)))){found.add(card);break;}
+      }
+    }
+    return [...found].filter(a=>![...found].some(b=>a!==b&&a.contains(b)));
+  }
+  function decisionKey(cards){
+    let h=2166136261;
+    for(const c of cards){const s=txt(c).slice(0,5000);for(let i=0;i<s.length;i++){h=Math.imul(h^s.charCodeAt(i),16777619);}}
+    return cards.length?(h>>>0).toString(16):'';
+  }
   window.araScanApprovals=()=>scan(true);
   function scan(force=false){
     const result={type:'snapshot',...session};
@@ -123,6 +144,7 @@
       if(heading){const section=heading.nextElementSibling;if(section)result.tasks=[...section.querySelectorAll('li,[role="listitem"],p')].map(e=>clean(txt(e))).filter(Boolean).slice(0,30);}
     }
     const cards=approvalCards();if(cards.length)result.approvals=Math.max(result.approvals||0,cards.length);else if(!Object.prototype.hasOwnProperty.call(result,'approvals'))result.approvalUnknown=true;
+    const decisions=decisionCards();result.decisionCount=decisions.length;result.decisionKey=decisionKey(decisions);
     if(Date.now()-quotaAt>10000)publishQuota(quota());
     const key=JSON.stringify(result);if(Object.keys(result).length>1&&(force||key!==last)){last=key;emit(result);}
     const msgs=[...document.querySelectorAll('[aria-label*="Assistant message" i],[data-testid*="assistant-message" i]')];
@@ -146,6 +168,7 @@
   };
   const shortcuts={chat:'hatch-chat-switcher-trigger',search:'hatch-nav-search',settings:'hatch-dock-more',quota:'hatch-dock-more'};
   window.araMuseAction=function(action){
+    if(action==='decision'){const cards=decisionCards();const card=cards[cards.length-1];if(card){card.scrollIntoView({block:'center'});scan(true);return true;}scan(true);return false;}
     if(action==='approval'){
       const card=approvalCards()[0];if(card){card.scrollIntoView({block:'center'});scan(true);return true;}
       const candidates=[...document.querySelectorAll('button,[role="button"]')].filter(visible);

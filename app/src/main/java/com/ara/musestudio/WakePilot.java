@@ -17,10 +17,11 @@ final class WakePilot {
     private static final String ROOM="https://ara-muse-room.ar4kiara-vps.workers.dev",MUSE="https://muse.ai";
     private final SharedPreferences prefs,state;
     private final WakeBrowser browser;
+    private final PendingMonitor pendingMonitor;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final AtomicBoolean busy=new AtomicBoolean();
     private volatile boolean closed=false;
-    WakePilot(Context c){browser=new WakeBrowser(c);prefs=c.getSharedPreferences("MainActivity",Context.MODE_PRIVATE);state=c.getSharedPreferences("wake_pilot",Context.MODE_PRIVATE);}
+    WakePilot(Context c){browser=new WakeBrowser(c);pendingMonitor=new PendingMonitor(c);prefs=c.getSharedPreferences("MainActivity",Context.MODE_PRIVATE);state=c.getSharedPreferences("wake_pilot",Context.MODE_PRIVATE);}
     private boolean current(String id,String run){return !closed&&id.equals(prefs.getString("wakePilotId",""))&&run.equals(prefs.getString("wakePilotRun",""));}
     static String cookies(String profile,String origin){
         try{if(!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE))return "";Profile p=ProfileStore.getInstance().getProfile(profile);String s=p==null?null:p.getCookieManager().getCookie(origin);return s==null?"":s;}catch(Exception e){return "";}
@@ -89,6 +90,7 @@ final class WakePilot {
                     seq=n;try{created=Instant.parse(m.getString("created_at")).toEpochMilli();}catch(Exception e){created=0;}
                 }
                 if(!current(id,run))return;
+                try{pendingMonitor.observe(id,run,agent,ownerId,box);}catch(Exception ignored){}
                 String k="cursor_"+run;
                 if(!state.contains(k)){
                     state.edit().putLong(k,seq).commit();
