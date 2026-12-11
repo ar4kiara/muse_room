@@ -16,10 +16,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class WakePilot {
     private static final String ROOM="https://ara-muse-room.ar4kiara-vps.workers.dev",MUSE="https://muse.ai";
     private final SharedPreferences prefs,state;
+    private final WakeBrowser browser;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final AtomicBoolean busy=new AtomicBoolean();
     private volatile boolean closed=false;
-    WakePilot(Context c){prefs=c.getSharedPreferences("MainActivity",Context.MODE_PRIVATE);state=c.getSharedPreferences("wake_pilot",Context.MODE_PRIVATE);}
+    WakePilot(Context c){browser=new WakeBrowser(c);prefs=c.getSharedPreferences("MainActivity",Context.MODE_PRIVATE);state=c.getSharedPreferences("wake_pilot",Context.MODE_PRIVATE);}
     private boolean current(String id,String run){return !closed&&id.equals(prefs.getString("wakePilotId",""))&&run.equals(prefs.getString("wakePilotRun",""));}
     static String cookies(String profile,String origin){
         try{if(!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE))return "";Profile p=ProfileStore.getInstance().getProfile(profile);String s=p==null?null:p.getCookieManager().getCookie(origin);return s==null?"":s;}catch(Exception e){return "";}
@@ -93,23 +94,29 @@ final class WakePilot {
                     state.edit().putLong(k,seq).commit();
                     KeepAliveService.wakeStatus="Siap · kirim pesan baru (baseline "+seq+")";return;
                 }
+                if(state.getBoolean("browser_denied_"+run,false)){KeepAliveService.wakeStatus=state.getString("status_"+run,"Wake browser ditolak · pilot dihentikan");return;}
                 long last=state.getLong(k,0);
                 if(seq<=last){KeepAliveService.wakeStatus=state.getString("status_"+run,"Siap · menunggu pesan baru");return;}
                 if(created<=0||System.currentTimeMillis()-created<20000){KeepAliveService.wakeStatus="Memberi Hook kesempatan memproses #"+seq;return;}
                 if(!current(id,run))return;
-                JSONObject session=request(MUSE,"/api/session?vm_state=live",mc,null);
-                String vm=session.optString("vm_id",session.optString("vmId","")),vs=session.optString("vm_state","NOT_REPORTED").toUpperCase(java.util.Locale.ROOT);
-                if("DISABLED".equals(vs)){record(run,seq,"VM dinonaktifkan · berhenti");return;}
-                if("RUNNING".equals(vs)||"LIVE".equals(vs)||"READY".equals(vs)){record(run,seq,"VM dilaporkan aktif · #"+seq+" tidak di-wake");return;}
-                if(vm.isEmpty()||"NOT_REPORTED".equals(vs)){record(run,seq,"Status atau VM ID belum tersedia · #"+seq);return;}
-                if(!current(id,run))return;
-                // Mark before POST. An ambiguous timeout must not cause repeated wake requests.
-                if(!state.edit().putLong(k,seq).putString("status_"+run,"Wake #"+seq+" dicoba · hasil belum diketahui").commit())return;
+                final long messageSeq=seq;
+                // Persist before any browser action: an ambiguous failure must not replay this message.
+                if(!state.edit().putLong(k,seq).putString("status_"+run,"Wake browser #"+seq+" · memeriksa sesi").commit())return;
+                KeepAliveService.wakeStatus="Wake browser #"+seq+" · membuka sesi ringan";
                 try{
-                    JSONObject response=request(MUSE,"/api/hatch/vm/wake",mc,new JSONObject().put("vm_id",vm).put("retry_count",0));
-                    record(run,seq,"Wake #"+seq+" HTTP "+response.optInt("http")+" · "+clock()+" (boot belum terverifikasi)");
-                }catch(HttpFailure e){record(run,seq,"Wake #"+seq+" HTTP "+e.code+" · tidak diulang");}
-                catch(Exception e){record(run,seq,"Wake #"+seq+" hasil tidak diketahui · tidak diulang");}
+                    JSONObject result=browser.run(profile,()->current(id,run));
+                    int code=result.optInt("http",0);String stage=result.optString("stage","browser"),vmState=result.optString("state","");
+                    String status;
+                    if(code==401||code==403){
+                        status="Wake #"+messageSeq+" · "+stage+" HTTP "+code+" · pilot dijeda";
+                        state.edit().putBoolean("browser_denied_"+run,true).commit();
+                    }else if("running".equals(stage))status="VM dilaporkan aktif · #"+messageSeq+" tidak di-wake";
+                    else if("disabled".equals(stage))status="VM dinonaktifkan · tidak di-wake";
+                    else if("wake".equals(stage)&&code>=200&&code<300)status="Wake #"+messageSeq+" HTTP "+code+" · "+clock()+" (boot belum terverifikasi)";
+                    else status="Wake #"+messageSeq+" · "+stage+(code>0?" HTTP "+code:"")+" · tidak diulang";
+                    if(!vmState.isEmpty())status+=" · VM "+vmState;
+                    if(current(id,run))record(run,messageSeq,status);
+                }catch(Exception e){if(current(id,run))record(run,messageSeq,"Wake #"+messageSeq+" · browser timeout/gagal · tidak diulang");}
             }catch(HttpFailure e){KeepAliveService.wakeStatus="Pemeriksaan HTTP "+e.code+" · "+clock();}
             catch(Exception e){KeepAliveService.wakeStatus="Pemeriksaan tertunda · "+clock();}
             finally{busy.set(false);}});
@@ -117,5 +124,5 @@ final class WakePilot {
     }
     private static String clock(){return new java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.getDefault()).format(new java.util.Date());}
     private void record(String run,long seq,String text){state.edit().putLong("cursor_"+run,seq).putString("status_"+run,text).commit();KeepAliveService.wakeStatus=text;}
-    void close(){closed=true;worker.shutdownNow();}
+    void close(){closed=true;browser.close();worker.shutdownNow();}
 }
