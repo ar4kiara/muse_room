@@ -10,7 +10,7 @@ import java.time.Instant;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** Single-account opt-in pilot. Existing cookies remain on-device, in memory only.
+/** Serial opt-in pilot. Existing cookies remain on-device, in memory only.
  * Observe Owner's unacked deliveries without ACK, then make at most one wake attempt
  * for each new observed sequence. Never sends a Muse chat turn or auto-approves. */
 final class WakePilot {
@@ -22,7 +22,7 @@ final class WakePilot {
     private final AtomicBoolean busy=new AtomicBoolean();
     private volatile boolean closed=false;
     WakePilot(Context c){browser=new WakeBrowser(c);pendingMonitor=new PendingMonitor(c);prefs=c.getSharedPreferences("MainActivity",Context.MODE_PRIVATE);state=c.getSharedPreferences("wake_pilot",Context.MODE_PRIVATE);}
-    private boolean current(String id,String run){return !closed&&id.equals(prefs.getString("wakePilotId",""))&&run.equals(prefs.getString("wakePilotRun",""));}
+    private boolean current(String id,String run){return !closed&&AutoProfiles.current(prefs,id,run);}
     static String cookies(String profile,String origin){
         try{if(!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE))return "";Profile p=ProfileStore.getInstance().getProfile(profile);String s=p==null?null:p.getCookieManager().getCookie(origin);return s==null?"":s;}catch(Exception e){return "";}
     }
@@ -62,26 +62,38 @@ final class WakePilot {
         catch(IOException e){if(e.getMessage()!=null&&e.getMessage().startsWith("Sesi Obrolan"))throw e;throw new IOException("Koneksi ke Room gagal. Coba lagi.");}
         catch(JSONException e){throw new IOException("Data agent Room tidak dapat dibaca.");}
     }
+    private int index;
+    private String activeToken="";
+    private void report(String value){
+        if(!activeToken.isEmpty())state.edit().putString("live_"+activeToken,value).apply();
+        if(activeToken.equals(prefs.getString("wakePilotRun","")))KeepAliveService.wakeStatus=value;
+    }
     void poll(){
-        String id=prefs.getString("wakePilotId",""),run=prefs.getString("wakePilotRun","");
-        if(id.isEmpty()||run.isEmpty())return;
         if(closed||!busy.compareAndSet(false,true))return;
+        java.util.ArrayList<String> ids=new java.util.ArrayList<>();
+        String legacy=prefs.getString("wakePilotId","");
+        if(!legacy.isEmpty())ids.add(legacy);
+        for(String key:prefs.getAll().keySet())if(key.startsWith("autoRun_")&&!ids.contains(key.substring(8)))ids.add(key.substring(8));
+        if(ids.isEmpty()){busy.set(false);return;}
+        java.util.Collections.sort(ids);
+        String id=ids.get(index++%ids.size()),run=AutoProfiles.run(prefs,id);
+        activeToken=run;
         try{
             JSONArray accounts=new JSONArray(prefs.getString("profiles","[]"));JSONObject found=null;
             for(int i=0;i<accounts.length();i++){JSONObject a=accounts.optJSONObject(i);if(a!=null&&id.equals(a.optString("id"))){found=a;break;}}
-            if(found==null||!"raeye".equalsIgnoreCase(found.optString("agent"))){KeepAliveService.wakeStatus="Pemetaan raeye tidak tersedia";busy.set(false);return;}
+            if(found==null||(id.equals(legacy)?!"raeye".equalsIgnoreCase(found.optString("agent")):!found.optString("agentId").equals(prefs.getString("autoAgent_"+id,""))||!QuotaSync.profile(found).equals(prefs.getString("autoProfile_"+id,"")))){report("Pemetaan berubah, aktifkan ulang");busy.set(false);return;}
             String agent=found.optString("agentId"),profile=found.optString("webProfile","muse_"+id);
-            if(!agent.matches("agt_[A-Za-z0-9_-]{1,100}")||!profile.matches("muse_[A-Za-z0-9_]{1,100}")){KeepAliveService.wakeStatus="Pemetaan tidak valid";busy.set(false);return;}
+            if(!agent.matches("agt_[A-Za-z0-9_-]{1,100}")||!profile.matches("muse_[A-Za-z0-9_]{1,100}")){report("Pemetaan tidak valid");busy.set(false);return;}
             String rc=cookies("ara_room_v1",ROOM),mc=cookies(profile,MUSE);
-            if(rc.isEmpty()||mc.isEmpty()){KeepAliveService.wakeStatus="Login Room dan raeye diperlukan";busy.set(false);return;}
+            if(rc.isEmpty()||mc.isEmpty()){report("Login Room dan Muse diperlukan");busy.set(false);return;}
             worker.execute(()->{try{
                 if(!current(id,run))return;
                 JSONObject owner=request(ROOM,"/api/v1/me",rc,null).getJSONObject("principal");
-                if(!"owner".equals(owner.optString("kind"))){KeepAliveService.wakeStatus="Login Room sebagai Owner";return;}
+                if(!"owner".equals(owner.optString("kind"))){report("Login Room sebagai Owner");return;}
                 String ownerId=owner.getString("id");
                 JSONObject box=request(ROOM,"/api/v1/agents/"+agent+"/mailbox?status=pending&limit=20",rc,null);
                 JSONObject target=box.getJSONObject("agent");
-                if(!"raeye".equalsIgnoreCase(target.optString("name"))||target.optInt("active",0)!=1){KeepAliveService.wakeStatus="Agent raeye tidak aktif atau tidak cocok";return;}
+                if(!agent.equals(target.optString("id"))||target.optInt("active",0)!=1){report("Agent tidak aktif atau tidak cocok");return;}
                 long seq=0,created=0;JSONArray items=box.getJSONArray("items");
                 for(int i=0;i<items.length();i++){
                     JSONObject m=items.getJSONObject(i);
@@ -94,17 +106,17 @@ final class WakePilot {
                 String k="cursor_"+run;
                 if(!state.contains(k)){
                     state.edit().putLong(k,seq).commit();
-                    KeepAliveService.wakeStatus="Siap · kirim pesan baru (baseline "+seq+")";return;
+                    report("Siap · kirim pesan baru (baseline "+seq+")");return;
                 }
-                if(state.getBoolean("browser_denied_"+run,false)){KeepAliveService.wakeStatus=state.getString("status_"+run,"Wake browser ditolak · pilot dihentikan");return;}
+                if(state.getBoolean("browser_denied_"+run,false)){report(state.getString("status_"+run,"Wake browser ditolak · pilot dihentikan"));return;}
                 long last=state.getLong(k,0);
-                if(seq<=last){KeepAliveService.wakeStatus=state.getString("status_"+run,"Siap · menunggu pesan baru");return;}
-                if(created<=0||System.currentTimeMillis()-created<20000){KeepAliveService.wakeStatus="Memberi Hook kesempatan memproses #"+seq;return;}
+                if(seq<=last){report(state.getString("status_"+run,"Siap · menunggu pesan baru"));return;}
+                if(created<=0||System.currentTimeMillis()-created<20000){report("Memberi Hook kesempatan memproses #"+seq);return;}
                 if(!current(id,run))return;
                 final long messageSeq=seq;
                 // Persist before any browser action: an ambiguous failure must not replay this message.
                 if(!state.edit().putLong(k,seq).putString("status_"+run,"Wake browser #"+seq+" · memeriksa sesi").commit())return;
-                KeepAliveService.wakeStatus="Wake browser #"+seq+" · membuka sesi ringan";
+                report("Wake browser #"+seq+" · membuka sesi ringan");
                 try{
                     JSONObject result=browser.run(profile,()->current(id,run));
                     int code=result.optInt("http",0);String stage=result.optString("stage","browser"),vmState=result.optString("state","");
@@ -112,19 +124,19 @@ final class WakePilot {
                     if(code==401||code==403){
                         status="Wake #"+messageSeq+" · "+stage+" HTTP "+code+" · pilot dijeda";
                         state.edit().putBoolean("browser_denied_"+run,true).commit();
-                    }else if("running".equals(stage))status="VM dilaporkan aktif · #"+messageSeq+" tidak di-wake";
+                    }else if("verified".equals(stage))status="VM aktif setelah Wake #"+messageSeq+" · ACK diperiksa terpisah";else if("running".equals(stage))status="VM dilaporkan aktif · #"+messageSeq+" tidak di-wake";
                     else if("disabled".equals(stage))status="VM dinonaktifkan · tidak di-wake";
                     else if("wake".equals(stage)&&code>=200&&code<300)status="Wake #"+messageSeq+" HTTP "+code+" · "+clock()+" (boot belum terverifikasi)";
                     else status="Wake #"+messageSeq+" · "+stage+(code>0?" HTTP "+code:"")+" · tidak diulang";
                     if(!vmState.isEmpty())status+=" · VM "+vmState;
                     if(current(id,run))record(run,messageSeq,status);
                 }catch(Exception e){if(current(id,run))record(run,messageSeq,"Wake #"+messageSeq+" · browser timeout/gagal · tidak diulang");}
-            }catch(HttpFailure e){KeepAliveService.wakeStatus="Pemeriksaan HTTP "+e.code+" · "+clock();}
-            catch(Exception e){KeepAliveService.wakeStatus="Pemeriksaan tertunda · "+clock();}
+            }catch(HttpFailure e){report("Pemeriksaan HTTP "+e.code+" · "+clock());}
+            catch(Exception e){report("Pemeriksaan tertunda · "+clock());}
             finally{busy.set(false);}});
-        }catch(Exception e){KeepAliveService.wakeStatus="Pilot belum siap";busy.set(false);}
+        }catch(Exception e){report("Pilot belum siap");busy.set(false);}
     }
     private static String clock(){return new java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.getDefault()).format(new java.util.Date());}
-    private void record(String run,long seq,String text){state.edit().putLong("cursor_"+run,seq).putString("status_"+run,text).commit();KeepAliveService.wakeStatus=text;}
+    private void record(String run,long seq,String text){state.edit().putLong("cursor_"+run,seq).putString("status_"+run,text).commit();report(text);}
     void close(){closed=true;browser.close();worker.shutdownNow();}
 }

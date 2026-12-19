@@ -17,10 +17,10 @@ final class PendingMonitor {
     static void createChannel(Context c){NotificationChannel n=new NotificationChannel(CHANNEL,"Pesan Room tertunda",NotificationManager.IMPORTANCE_HIGH);n.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);c.getSystemService(NotificationManager.class).createNotificationChannel(n);}
     static JSONObject snapshot(Context c,String run){
         if(run.isEmpty())return new JSONObject();
-        try{JSONObject s=new JSONObject(c.getSharedPreferences("pending_monitor",Context.MODE_PRIVATE).getString("snapshot","{}"));return run.equals(s.optString("run"))?s:new JSONObject();}catch(Exception e){return new JSONObject();}
+        try{JSONObject s=new JSONObject(c.getSharedPreferences("pending_monitor",Context.MODE_PRIVATE).getString("snapshot_"+run,"{}"));return run.equals(s.optString("run"))?s:new JSONObject();}catch(Exception e){return new JSONObject();}
     }
     static void cancel(Context c){c.getSystemService(NotificationManager.class).cancel("room-pending",185);}
-    private boolean current(String id,String run){return id.equals(prefs.getString("wakePilotId",""))&&run.equals(prefs.getString("wakePilotRun",""));}
+    private boolean current(String id,String run){return AutoProfiles.current(prefs,id,run);}
     private boolean allowed(){return prefs.getBoolean("roomNotifications",true)&&(Build.VERSION.SDK_INT<33||context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)==android.content.pm.PackageManager.PERMISSION_GRANTED);}
     void observe(String id,String run,String agent,String owner,JSONObject box)throws Exception{
         if(!current(id,run))return;
@@ -36,17 +36,17 @@ final class PendingMonitor {
         }
         JSONObject snap=new JSONObject().put("run",run).put("id",id).put("count",count).put("overdue",overdue).put("latest",latest).put("oldest",oldest).put("observedAt",now).put("partial",box.optBoolean("has_more"));
         if(!current(id,run))return;
-        state.edit().putString("snapshot",snap.toString()).apply();
-        if(overdue==0||!allowed()){cancel(context);return;}
+        state.edit().putString("snapshot_"+run,snap.toString()).apply();
+        if(overdue==0||!allowed()){context.getSystemService(NotificationManager.class).cancel("pending-"+run,185);return;}
         String key="notified_"+agent;
         if(alertSeq<=state.getLong(key,0))return;
         createChannel(context);
         Intent intent=new Intent(context,MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra("pendingReview",true);
         PendingIntent pi=PendingIntent.getActivity(context,185,intent,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
-        String text="raeye · "+(box.optBoolean("has_more")?"minimal ":"")+overdue+" pesan belum diproses. Buka Pusat Izin untuk meninjau.";
+        String text=box.getJSONObject("agent").optString("name")+" · "+(box.optBoolean("has_more")?"minimal ":"")+overdue+" pesan belum diproses. Buka Pusat Izin untuk meninjau.";
         Notification n=new Notification.Builder(context,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("Pesan Room tertunda").setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text)).setContentIntent(pi).setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).build();
         if(!current(id,run)||!allowed())return;
-        context.getSystemService(NotificationManager.class).notify("room-pending",185,n);
+        context.getSystemService(NotificationManager.class).notify("pending-"+run,185,n);
         state.edit().putLong(key,alertSeq).apply();
     }
 }

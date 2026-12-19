@@ -90,8 +90,9 @@ final class WakeBrowser {
         "const vm=d.vm_id||d.vmId;const state=String(d.vm_state||'NOT_REPORTED').toUpperCase();"+
         "const safe=/^[A-Z_]{1,32}$/.test(state)?state:'NOT_REPORTED';"+
         "if(state==='DISABLED'){out('disabled',0,safe);return;}"+
-        "if(['RUNNING','LIVE','READY'].includes(state)){out('running',0,safe);return;}"+
+        "if(['RUNNING','LIVE','READY','ACTIVE'].includes(state)){out('running',0,safe);return;}"+
         "if(!vm||state==='NOT_REPORTED'){out('session_data',0,safe);return;}"+
         "stage='wake';const r=await fetch('/api/hatch/vm/wake',{method:'POST',credentials:'same-origin',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({vm_id:vm,retry_count:0})});"+
+        "if(r.ok){try{await new Promise(done=>setTimeout(done,4500));const check=await fetch('/api/session?vm_state=live',{headers:{'x-app-id':'hatch-web'},credentials:'same-origin',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(7000)});if(check.ok){const z=await check.json(),v=String(z.vm_state||'').toUpperCase();if((z.vm_id||z.vmId)===vm&&['LIVE','READY','RUNNING','ACTIVE'].includes(v)){out('verified',r.status,v);return;}}}catch{}}"+
         "out('wake',r.status,safe);}catch(e){out(stage+'_error');}})()";
 }

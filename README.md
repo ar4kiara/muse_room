@@ -109,3 +109,11 @@ The production server uses style-src 'self'; inline style tags were blocked even
 ## v0.3.11 — Sinkronisasi kuota semua akun
 
 Saat AMS di latar depan, tab Akun menawarkan **Sinkron semua** dan pemeriksaan otomatis tiap lima menit. Sesi dengan cookie Muse diperiksa bergiliran dalam profil WebView masing-masing. Tidak membutuhkan Always Active. Jika sesi kedaluwarsa atau layanan gagal, kartu mempertahankan kuota dan waktu terakhir. Pemeriksaan berhenti saat aplikasi dijeda dan diulang saat kembali jika terputus. Tidak ada perubahan izin atau konfigurasi signing.
+
+## v0.4.0 — Kuota, Room dan Auto Pilot
+
+- Akun menampilkan status terverifikasi selama 10 menit sejak bukti sesi atau kuota. Pembacaan teks halaman tidak memperbarui cap waktu server. Filter, urutkan dan pilih berdasarkan sisa kuota mingguan terbaru.
+- Monitor menyimpan persentase mingguan terakhir per hari, maksimal 30 hari lokal. Alarm 20%, 10%, habis serta pemeriksaan latar belakang perlu diaktifkan di Setelan. Interval target 5 menit di depan dan 15 menit di belakang. Android dapat menunda layanan, mode hemat daya menjeda pemeriksaan latar belakang.
+- Obrolan memiliki pencarian pesan yang dimuat, koleksi lokal dan salin blok kode. Pilih 2–10 file maksimal 10 MiB per file untuk melihat pratinjau dan mengonfirmasi pengiriman bertahap. Tutup untuk menghentikan sisa antrean. Memerlukan penyimpanan lampiran Room aktif.
+- Sesi → Auto Pilot membutuhkan profil Muse dan agent Room yang telah dipetakan dengan benar. Periksa pasangan sebelum aktivasi. Satu profil diperiksa per giliran layanan, kira-kira 30 detik. Hanya pesan pemilik setelah pemeriksaan awal yang dipertimbangkan. Cek ulang status VM dan ACK tetap terpisah. Tidak ada izin otomatis baru.
+- Pengujian HP: pastikan login lama tetap aktif, bandingkan kuota dua akun dan satu sesi kedaluwarsa, uji koneksi terputus, izin Android, pemberitahuan, perubahan tujuan chat saat memilih file, status Wake serta ACK. Server Room tidak diubah.

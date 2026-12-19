@@ -52,6 +52,7 @@ final class RoomNotifier {
         }throw new IOException("Initial conversation list too large");
     }
     void poll(){
+        if(!permission()||!context.getSystemService(NotificationManager.class).areNotificationsEnabled()){KeepAliveService.notificationStatus="Izin notifikasi diblokir";return;}
         if(!enabled()||!busy.compareAndSet(false,true))return;
         String cookie=cookie();if(cookie.isEmpty()){KeepAliveService.notificationStatus="Masuk ke Obrolan dahulu";busy.set(false);return;}
         worker.execute(()->{try{

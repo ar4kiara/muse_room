@@ -20,7 +20,7 @@
     if(weekly===null&&additional===null&&!additionalText)return null;
     let reset=clean(sub.statusSubtitle);
     if(!reset&&Number(u.resetsAt)>0){const d=new Date(Number(u.resetsAt)*1000);if(Number.isFinite(d.getTime()))reset=d.toLocaleDateString('id-ID',{day:'numeric',month:'short'});}
-    return {weekly,additional,reset,additionalText,plan:clean(sub.usageRowLabel||sub.tier?.name),permanent:!!(Number(sub.topupTotal)>0||Number(sub.topupBalance)>0||/permanent|never expires|permanen|tidak kedaluwarsa/i.test(String(sub.topupRowLabel||'')+' '+additionalText))};
+    return {weekly,additional,resetAt:Number(u.resetsAt)>0?Number(u.resetsAt)*1000:0,reset,additionalText,plan:clean(sub.usageRowLabel||sub.tier?.name),permanent:!!(/permanent|never expires|permanen|tidak kedaluwarsa/i.test(String(sub.topupRowLabel||'')+' '+additionalText))};
   }
   function parseQuotaResponse(raw){
     if(typeof raw!=='string'||!raw.includes('"subscription"'))return null;
@@ -56,7 +56,7 @@
     if(!q)return false;
     if(lastQuota&&!force){const merged={...lastQuota};for(const [k,v] of Object.entries(q))if(v!==null&&v!==''&&(k!=='permanent'||v===true))merged[k]=v;q=merged;}
     lastQuota=q;const key=JSON.stringify(q),now=Date.now();
-    if(force||key!==quotaKey||now-quotaAt>60000){quotaKey=key;quotaAt=now;emit({type:'snapshot',quota:{...q,syncedAt:now}});}
+    if(force||key!==quotaKey){quotaKey=key;quotaAt=now;emit({type:'snapshot',quota:force?{...q,syncedAt:now,source:'server'}:{...q,observedAt:now,source:'page'}});}
     return true;
   }
   // Discover the named, read-only subscription action from this site's public client bundle.
@@ -83,21 +83,29 @@
     const r=await nativeFetch('/',{method:'POST',mode:'same-origin',redirect:'error',credentials:'same-origin',cache:'no-store',
       headers:{Accept:'text/x-component','Content-Type':'text/plain;charset=UTF-8','Next-Action':id},
       body:JSON.stringify([{includeAgreement:false}]),signal:AbortSignal.timeout(15000)});
+    if([401,403,429].includes(r.status))throw Error(String(r.status));
     return r.ok?parseQuotaResponse(await r.text()):null;
   }
   async function quotaOnly(){
-    let id=window.__araAction||'',q=null;
+    let id=window.__araAction||'',q=null,status='unavailable',sessionInfo={};
+    if(window.__araSessionCheck){
+      try{
+        const r=await nativeFetch('/api/session?vm_state=live',{headers:{'x-app-id':'hatch-web'},credentials:'same-origin',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(6000)});
+        if([401,403,429].includes(r.status)){emit({status:String(r.status)});return;}
+        if(r.ok){const d=await r.json();if(d.vm_id||d.vmId||d.user?.id)sessionInfo={verified:true,vmState:clean(d.vm_state||'')};}
+      }catch{}
+    }
     try{
       if(/^[0-9a-f]{40,42}$/.test(id))q=await readSubscription(id);
       if(!q){
         const page=await nativeFetch('/',{mode:'same-origin',redirect:'error',credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(7000)});
-        if(!page.ok)return;
+        if(!page.ok){status=String(page.status);return;}
         const html=await page.text();
         const scripts=Array.from(html.matchAll(/<script\b[^>]*?\ssrc=["']([^"']+)["']/gi),m=>({src:m[1].replace(/&amp;/g,'&')}));
         const next=await discoverAction(scripts);
         if(next&&next!==id){id=next;q=await readSubscription(id);}
       }
-    }catch{}finally{emit(q?{quota:q,actionId:id}:{status:'unavailable'});}
+    }catch(e){status=['401','403','429'].includes(e.message)?e.message:'network';}finally{emit({...sessionInfo,...(q?{quota:q,actionId:id}:{status})});}
   }
   if(window.__araQuotaOnly){quotaOnly();return;}
   async function refreshQuota(manual=false){
@@ -107,12 +115,12 @@
       // Existing UI data is useful even if the web action is not available.
       const domFound=publishQuota(quota());
       const id=await discoverAction();
-      if(!id||!nativeFetch){nextAllowed=Date.now()+30000;if(manual)emit({type:'quotaStatus',status:domFound?'ok':'unavailable'});return;}
+      if(!id||!nativeFetch){nextAllowed=Date.now()+30000;if(manual)emit({type:'quotaStatus',status:domFound?'page':'unavailable'});return;}
       const r=await nativeFetch('/',{method:'POST',credentials:'same-origin',headers:{'Accept':'text/x-component','Content-Type':'text/plain;charset=UTF-8','Next-Action':id},body:JSON.stringify([{includeAgreement:false}]),signal:AbortSignal.timeout(15000)});
       if(r.ok&&publishQuota(parseQuotaResponse(await r.text()),true)){if(manual)emit({type:'quotaStatus',status:'ok'});return;}
       if(r.status===401||r.status===403){nextAllowed=Date.now()+120000;}
       if(r.status===404||r.status===400)actionId='';
-      if(manual)emit({type:'quotaStatus',status:domFound?'ok':'unavailable'});
+      if(manual)emit({type:'quotaStatus',status:domFound?'page':'unavailable'});
     }catch{if(manual)emit({type:'quotaStatus',status:'unavailable'});}
     finally{quotaBusy=false;}
   }
@@ -304,11 +312,11 @@
     const res=await original.apply(this,args);
     try{const url=new URL(typeof args[0]==='string'?args[0]:args[0]?.url||String(args[0]),location.href);
       if(url.origin===location.origin&&res.ok&&res.headers.get('content-type')?.includes('text/x-component')){
-        res.clone().text().then(raw=>publishQuota(parseQuotaResponse(raw))).catch(()=>{});
+        res.clone().text().then(raw=>publishQuota(parseQuotaResponse(raw),true)).catch(()=>{});
       }
       if(url.origin===location.origin&&url.pathname==='/api/session'){
-        if(res.status===401){session={expired:true};scan();}
-        else if(res.ok){res.clone().json().then(v=>{session={expired:false};if(typeof v.vm_state==='string')session.vmState=clean(v.vm_state);else if(typeof v.status==='string')session.vmState=clean(v.status);if(typeof v.vm_name==='string')session.vmName=clean(v.vm_name);scan();refreshQuota();}).catch(()=>{});}
+        if(res.status===401){session={expired:true,sessionAt:Date.now()};scan();}
+        else if(res.ok){res.clone().json().then(v=>{session={expired:false,sessionAt:Date.now(),verified:!!(v.vm_id||v.vmId||v.user?.id)};if(typeof v.vm_state==='string')session.vmState=clean(v.vm_state);else if(typeof v.status==='string')session.vmState=clean(v.status);if(typeof v.vm_name==='string')session.vmName=clean(v.vm_name);scan();refreshQuota();}).catch(()=>{});}
       }
     }catch{}return res;
   };

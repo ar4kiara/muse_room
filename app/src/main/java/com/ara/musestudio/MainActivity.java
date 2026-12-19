@@ -233,9 +233,24 @@ public class MainActivity extends Activity {
     private void saveKeep(){getPreferences(MODE_PRIVATE).edit().putBoolean("keepEnabled",keepEnabled).putBoolean("keepScreen",keepScreen).apply();save();}
     private boolean wakePilotEnabled(){return !getPreferences(MODE_PRIVATE).getString("wakePilotId","").isEmpty();}
     private boolean wakeSetupBusy=false;
+    private void toggleAutoProfile(JSONObject row){
+        String id=row.optString("id"),agent=row.optString("agentId");
+        if(!AutoProfiles.run(getPreferences(MODE_PRIVATE),id).isEmpty()){
+            AutoProfiles.remove(this,id);syncService();renderHome();return;
+        }
+        if(!agent.matches("agt_[A-Za-z0-9_-]{1,100}")||!hasCookies(id)||byAgent(agent)!=row){
+            notifyUser("Hubungkan agent Room yang unik dan login Muse terlebih dahulu.");return;
+        }
+        new AlertDialog.Builder(this).setTitle("Aktifkan Auto Pilot?")
+            .setMessage(row.optString("label")+" → "+row.optString("agent")+"\\nPastikan profil dan agent sesuai. Setelah pemeriksaan awal, pesan baru pemilik yang belum diproses bisa membangunkan VM. Tidak mengirim chat atau menyetujui izin.")
+            .setNegativeButton("Batal",null).setPositiveButton("Aktifkan",(d,n)->{
+                if(find(id)!=row||!agent.equals(row.optString("agentId"))||!hasCookies(id))return;
+                AutoProfiles.enable(this,row);syncService();renderHome();
+            }).show();
+    }
     private void toggleWakePilot(JSONObject ignored){
         if(wakePilotEnabled()){
-            getPreferences(MODE_PRIVATE).edit().remove("wakePilotId").remove("wakePilotRun").commit();
+            AutoProfiles.remove(this,getPreferences(MODE_PRIVATE).getString("wakePilotId",""));
             KeepAliveService.wakeStatus="Nonaktif";PendingMonitor.cancel(this);syncService();renderHome();return;
         }
         if(wakeSetupBusy)return;
@@ -298,7 +313,7 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Aktifkan Auto Wake?")
             .setMessage("Profil Muse: "+a.optString("label")+"\nAgent Room: "+name+change+"\n\nPastikan keduanya merupakan akun yang sama. Sesi login dan riwayat Room tetap utuh. Pilot hanya membangunkan VM untuk pesan Owner yang baru dan belum diproses, tanpa prompt tambahan.")
             .setNegativeButton("Batal",null).setPositiveButton("Aktifkan",(d,n)->{
-                if(wakePilotEnabled()||find(localId)!=a||!hasCookies(localId)){wakeSetupError("Profil berubah. Coba kembali.");return;}
+                if(!AutoProfiles.run(getPreferences(MODE_PRIVATE),localId).isEmpty()||wakePilotEnabled()||find(localId)!=a||!hasCookies(localId)){wakeSetupError("Profil berubah. Coba kembali.");return;}
                 String oldName=a.optString("agent"),oldId=a.optString("agentId");
                 try{
                     a.put("agent",name);a.put("agentId",agentId);
@@ -309,7 +324,7 @@ public class MainActivity extends Activity {
             }).show();
     }
     private void syncService(){
-        if(roomNotifications||wakePilotEnabled()||(keepEnabled&&!pinned.isEmpty())){try{startForegroundService(new Intent(this,KeepAliveService.class));}catch(Exception e){notifyUser("Layanan background belum dapat dimulai.");}}else stopService(new Intent(this,KeepAliveService.class));
+        if(enabled("quotaBackground")||AutoProfiles.any(this)||roomNotifications||wakePilotEnabled()||(keepEnabled&&!pinned.isEmpty())){try{startForegroundService(new Intent(this,KeepAliveService.class));}catch(Exception e){notifyUser("Layanan background belum dapat dimulai.");}}else stopService(new Intent(this,KeepAliveService.class));
     }
     private void applyKeep(){
         syncService();
@@ -337,8 +352,8 @@ public class MainActivity extends Activity {
     private void header(String title,String back,Runnable go,boolean roomActions){getWindow().setStatusBarColor(roomActions?0xfffaf4df:BG);getWindow().setNavigationBarColor(roomActions?0xfffaf4df:BG);getWindow().getDecorView().setSystemUiVisibility(roomActions?(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR):0);bar.setBackgroundColor(roomActions?0xfffaf4df:BG);bar.removeAllViews();bar.setVisibility(View.VISIBLE);bar.addView(button(back,go),new LinearLayout.LayoutParams(-2,-1));TextView t=new TextView(this);t.setText(title);t.setTextColor(roomActions?0xff1b1b1f:FG);t.setTextSize(13);t.setSingleLine(true);t.setEllipsize(android.text.TextUtils.TruncateAt.END);t.setGravity(Gravity.CENTER_VERTICAL);bar.addView(t,new LinearLayout.LayoutParams(0,-1,1));if(roomActions){bar.addView(button("↻",()->{if(room!=null)room.reload();}),new LinearLayout.LayoutParams(dp(32),-1));bar.addView(button("Buka akun",this::chooseProfile),new LinearLayout.LayoutParams(-2,-1));for(int i=0;i<bar.getChildCount();i++){View v=bar.getChildAt(i);if(v instanceof TextView)((TextView)v).setTextColor(i==1?0xff1b1b1f:0xff1f5e52);}}}
     private void pauseCurrent(){if("room".equals(screen)&&room!=null){room.onPause();flushProfile("ara_room_v1");}if("muse".equals(screen)&&muse!=null){recordSession();if(!retained(muse))muse.onPause();else park(muse);WebView popup=popups.get(muse);if(popup!=null)popup.onPause();flushProfile(profileName(activeId));}}
     private void showHome(String tab){closeRoomAttachment();reviewGeneration++;getWindow().setStatusBarColor(0xfffaf4df);getWindow().setNavigationBarColor(0xfffaf4df);getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);pauseCurrent();screen="home";selectedTab=tab;bar.setVisibility(View.GONE);attach(home);renderHome();}
-    private void renderHome(){if(home==null)return;try{JSONArray rows=new JSONArray(accounts.toString());for(int i=0;i<rows.length();i++){JSONObject a=rows.getJSONObject(i);String id=a.optString("id");a.put("warm",warm.containsKey(id));a.put("cookie",hasCookies(id));}JSONObject data=new JSONObject();data.put("accounts",rows);data.put("quotaRunning",quotaRunning);data.put("quotaSummary",quotaSummary);data.put("isolated",isolated);data.put("bridge",bridge);data.put("tab",selectedTab);data.put("telemetry",telemetry);data.put("language",language);data.put("keepEnabled",keepEnabled);data.put("keepScreen",keepScreen);data.put("warmLimit",warmLimit());data.put("keepService",KeepAliveService.running);data.put("roomNotifications",roomNotifications);data.put("notificationStatus",KeepAliveService.notificationStatus);data.put("wakePilotId",getPreferences(MODE_PRIVATE).getString("wakePilotId",""));data.put("wakePilotStatus",KeepAliveService.wakeStatus);data.put("pendingMonitor",PendingMonitor.snapshot(this,getPreferences(MODE_PRIVATE).getString("wakePilotRun","")));for(int i=0;i<rows.length();i++){JSONObject a=rows.getJSONObject(i);a.put("backgroundHeartbeat",KeepAliveService.heartbeat(this,a.optString("id")));}home.evaluateJavascript("window.renderNative && window.renderNative("+data.toString()+")",null);}catch(Exception ignored){}}
-    private void applyRoomTheme(WebView v){if(v==null||v.getUrl()==null||roomAttachmentPage(v.getUrl())||!ROOM.equals(origin(Uri.parse(v.getUrl()))))return;v.evaluateJavascript(asset("room-ui.js")+"\n;window.__araRoomThemeStatus||'not-installed'",result->{if(!"\"applied\"".equals(result)&&v==room&&"room".equals(screen))notifyUser("Tema Room belum diterapkan: "+result);});}
+    private void renderHome(){if(home==null)return;try{JSONArray rows=new JSONArray(accounts.toString());for(int i=0;i<rows.length();i++){JSONObject a=rows.getJSONObject(i);String id=a.optString("id");a.put("warm",warm.containsKey(id));a.put("cookie",hasCookies(id));}JSONObject data=new JSONObject();data.put("accounts",rows);showQuotaSettings(data,rows);data.put("isolated",isolated);data.put("bridge",bridge);data.put("tab",selectedTab);data.put("telemetry",telemetry);data.put("language",language);data.put("keepEnabled",keepEnabled);data.put("keepScreen",keepScreen);data.put("warmLimit",warmLimit());data.put("keepService",KeepAliveService.running);data.put("roomNotifications",roomNotifications);data.put("notificationStatus",KeepAliveService.notificationStatus);data.put("wakePilotId",getPreferences(MODE_PRIVATE).getString("wakePilotId",""));data.put("wakePilotStatus",KeepAliveService.wakeStatus);data.put("pendingMonitor",PendingMonitor.snapshot(this,getPreferences(MODE_PRIVATE).getString("wakePilotRun","")));for(int i=0;i<rows.length();i++){JSONObject a=rows.getJSONObject(i);a.put("backgroundHeartbeat",KeepAliveService.heartbeat(this,a.optString("id")));}home.evaluateJavascript("window.renderNative && window.renderNative("+data.toString()+")",null);}catch(Exception ignored){}}
+    private void applyRoomTheme(WebView v){if(v==null||v.getUrl()==null||roomAttachmentPage(v.getUrl())||!ROOM.equals(origin(Uri.parse(v.getUrl()))))return;v.evaluateJavascript(asset("room-ui.js")+"\n;"+asset("room-tools.js")+"\n;window.__araRoomThemeStatus||'not-installed'",result->{if(!"\"applied\"".equals(result)&&v==room&&"room".equals(screen))notifyUser("Tema Room belum diterapkan: "+result);});}
     private void showRoom(){closeRoomAttachment();reviewGeneration++;if(!isolated){notifyUser("Update Android System WebView agar profil sesi terpisah tersedia.");return;}pauseCurrent();screen="room";if(room==null){room=createRemote(true,"ara_room_v1");room.setBackgroundColor(0xfffaf4df);room.loadUrl(ROOM);}roomHeader(room.getUrl());attach(room);if(room.getUrl()!=null)applyRoomTheme(room);}
     private void chooseProfile(){if(accounts.length()==0){notifyUser("Tambahkan profil di Hub terlebih dahulu.");return;}String[] names=new String[accounts.length()];for(int i=0;i<names.length;i++){JSONObject a=accounts.optJSONObject(i);names[i]=a.optString("label")+" · "+a.optString("agent","belum dipetakan");}new AlertDialog.Builder(this).setTitle("Buka akun Muse").setItems(names,(d,n)->openMuse(accounts.optJSONObject(n))).show();}
     private void openMuse(JSONObject a){if(a==null)return;closeRoomAttachment();reviewGeneration++;if(!isolated){notifyUser("Perbarui Android System WebView agar isolasi akun tersedia.");return;}
@@ -350,7 +365,10 @@ public class MainActivity extends Activity {
         WebView popup=popups.get(muse);attach(popup==null?muse:popup);if(popup==null){showFloating();requestQuota(current,false);scheduleBlankCheck(current);}
     }
     private void returnFromMuse(){if("room".equals(returnScreen))showRoom();else showHome(selectedTab);}
-    private void handleHome(String text){try{JSONObject j=new JSONObject(text);String action=j.optString("action");String id=j.optString("id");JSONObject a=find(id);switch(action){case "wakePilot":toggleWakePilot(a);break;case "roomNotifications":roomNotifications=!roomNotifications;getPreferences(MODE_PRIVATE).edit().putBoolean("roomNotifications",roomNotifications).apply();if(roomNotifications&&Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},44);syncService();renderHome();break;case "keepToggle":if(keepEnabled)stopKeep();else{if(pinned.isEmpty()){notifyUser("Pilih slot di tab Sesi terlebih dahulu.");break;}keepEnabled=true;saveKeep();applyKeep();}break;case "keepSlot":toggleKeepSlot(a);break;case "keepScreen":keepScreen=!keepScreen;saveKeep();applyKeep();break;case "room":showRoom();break;case "tab":selectedTab=j.optString("tab","accounts");break;case "open":if(a!=null)openMuse(a);break;case "syncAllQuotas":startQuotas(true);break;case "syncQuota":if(a!=null){WebView cached=warm.get(id);if(cached!=null){requestQuota(cached,true);notifyUser("Memperbarui kuota "+a.optString("label"));}else{pendingShortcut="quota";openMuse(a);}}break;case "decision":reviewMuse(a,"decision");break;case "approval":reviewMuse(a,"approval");break;case "approvalConfig":configureApproval(a);break;case "reset":if(a!=null)confirmReset(a);break;case "closeWarm":if(a!=null&&pinned.contains(id))toggleKeepSlot(a);closeWarm(id);renderHome();break;case "closeAll":stopKeep();for(String key:new ArrayList<>(warm.keySet()))closeWarm(key);renderHome();break;case "probe":probe();break;case "language":language="en".equals(j.optString("language"))?"en":"id";getPreferences(MODE_PRIVATE).edit().putString("language",language).apply();renderHome();break;case "chooseMapping":if(a!=null)chooseMapping(a);break;case "map":{if(a==null)break;String name=j.optString("agent").trim(),aid=j.optString("agentId").trim();if(name.length()>80||aid.length()>100){notifyUser("Pemetaan tidak valid");break;}JSONObject other=byAgent(aid.isEmpty()?name:aid);if(other!=null&&!id.equals(other.optString("id"))){notifyUser("Agent sudah dipetakan ke profil lain");break;}a.put("agent",name);a.put("agentId",aid);save();renderHome();break;}case "save":{String label=j.optString("label").trim(),agent=j.optString("agent").trim(),agentId=j.optString("agentId").trim();if(label.isEmpty()||label.length()>60||agent.length()>80){notifyUser("Nama profil tidak valid");break;}if(agentId.length()>100){notifyUser("ID agent tidak valid");break;}JSONObject collision=byAgent(agentId.isEmpty()?agent:agentId);if(collision!=null&&!id.equals(collision.optString("id"))){notifyUser("Agent sudah dipetakan ke profil lain");break;}if(a==null){a=new JSONObject();a.put("id",UUID.randomUUID().toString().replace("-",""));accounts.put(a);}a.put("label",label);a.put("agent",agent);a.put("agentId",agentId);String color=j.optString("accent","teal");a.put("accent",Arrays.asList("teal","lavender","pink","yellow","orange","cyan").contains(color)?color:"teal");save();renderHome();if(j.optBoolean("openAfter"))openMuse(a);break;}case "delete":if(a!=null){final JSONObject target=a;new AlertDialog.Builder(this).setTitle("Hapus profil lokal?").setMessage("Sesi login profil ini akan dihapus dari aplikasi. Akun Muse dan riwayat Room tidak dihapus.").setNegativeButton("Batal",null).setPositiveButton("Hapus",(d,k)->deleteProfile(target)).show();}break;}}catch(Exception e){notifyUser("Aksi tidak valid");}}
+    private void handleHome(String text){try{JSONObject j=new JSONObject(text);String action=j.optString("action");String id=j.optString("id");JSONObject a=find(id);switch(action){case "wakePilot":toggleWakePilot(a);break;case "roomNotifications":roomNotifications=!roomNotifications;getPreferences(MODE_PRIVATE).edit().putBoolean("roomNotifications",roomNotifications).apply();if(roomNotifications&&Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},44);syncService();renderHome();break;case "keepToggle":if(keepEnabled)stopKeep();else{if(pinned.isEmpty()){notifyUser("Pilih slot di tab Sesi terlebih dahulu.");break;}keepEnabled=true;saveKeep();applyKeep();}break;case "keepSlot":toggleKeepSlot(a);break;case "keepScreen":keepScreen=!keepScreen;saveKeep();applyKeep();break;case "room":showRoom();break;case "tab":selectedTab=j.optString("tab","accounts");break;case "open":if(a!=null)openMuse(a);break;case "autoProfile":if(a!=null)toggleAutoProfile(a);break;
+case "quotaBackground":case "quotaAlerts":getPreferences(MODE_PRIVATE).edit().putBoolean(action,!enabled(action)).apply();if(enabled(action)&&Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},44);syncService();renderHome();break;
+case "notificationSettings":startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName()));break;
+case "syncAllQuotas":startQuotas(true);break;case "syncQuota":if(a!=null){WebView cached=warm.get(id);if(cached!=null){requestQuota(cached,true);notifyUser("Memperbarui kuota "+a.optString("label"));}else{pendingShortcut="quota";openMuse(a);}}break;case "decision":reviewMuse(a,"decision");break;case "approval":reviewMuse(a,"approval");break;case "approvalConfig":configureApproval(a);break;case "reset":if(a!=null)confirmReset(a);break;case "closeWarm":if(a!=null&&pinned.contains(id))toggleKeepSlot(a);closeWarm(id);renderHome();break;case "closeAll":stopKeep();for(String key:new ArrayList<>(warm.keySet()))closeWarm(key);renderHome();break;case "probe":probe();break;case "language":language="en".equals(j.optString("language"))?"en":"id";getPreferences(MODE_PRIVATE).edit().putString("language",language).apply();renderHome();break;case "chooseMapping":if(a!=null)chooseMapping(a);break;case "map":{if(a==null)break;String name=j.optString("agent").trim(),aid=j.optString("agentId").trim();if(name.length()>80||aid.length()>100){notifyUser("Pemetaan tidak valid");break;}JSONObject other=byAgent(aid.isEmpty()?name:aid);if(other!=null&&!id.equals(other.optString("id"))){notifyUser("Agent sudah dipetakan ke profil lain");break;}a.put("agent",name);a.put("agentId",aid);save();renderHome();break;}case "save":{String label=j.optString("label").trim(),agent=j.optString("agent").trim(),agentId=j.optString("agentId").trim();if(label.isEmpty()||label.length()>60||agent.length()>80){notifyUser("Nama profil tidak valid");break;}if(agentId.length()>100){notifyUser("ID agent tidak valid");break;}JSONObject collision=byAgent(agentId.isEmpty()?agent:agentId);if(collision!=null&&!id.equals(collision.optString("id"))){notifyUser("Agent sudah dipetakan ke profil lain");break;}if(a==null){a=new JSONObject();a.put("id",UUID.randomUUID().toString().replace("-",""));accounts.put(a);}a.put("label",label);a.put("agent",agent);a.put("agentId",agentId);String color=j.optString("accent","teal");a.put("accent",Arrays.asList("teal","lavender","pink","yellow","orange","cyan").contains(color)?color:"teal");save();renderHome();if(j.optBoolean("openAfter"))openMuse(a);break;}case "delete":if(a!=null){final JSONObject target=a;new AlertDialog.Builder(this).setTitle("Hapus profil lokal?").setMessage("Sesi login profil ini akan dihapus dari aplikasi. Akun Muse dan riwayat Room tidak dihapus.").setNegativeButton("Batal",null).setPositiveButton("Hapus",(d,k)->deleteProfile(target)).show();}break;}}catch(Exception e){notifyUser("Aksi tidak valid");}}
     private static boolean validRetiredName(String name){return name!=null&&name.matches("muse_[a-f0-9]{32}(_[a-f0-9]{32})?");}
     private void cleanupRetiredProfiles(){
         if(!isolated)return;Set<String> pending=new HashSet<>(getPreferences(MODE_PRIVATE).getStringSet("retiredWebProfiles",Collections.emptySet()));
@@ -369,16 +387,16 @@ public class MainActivity extends Activity {
                 else next.remove(i);break;
             }
             Set<String> pending=new HashSet<>(getPreferences(MODE_PRIVATE).getStringSet("retiredWebProfiles",Collections.emptySet()));pending.add(old);
-            stopQuotas();closeWarm(id);
+            closeWarm(id);
             if(!getPreferences(MODE_PRIVATE).edit().putString("profiles",next.toString()).putStringSet("retiredWebProfiles",pending).commit()){notifyUser("Perubahan gagal disimpan. Coba lagi.");return false;}
-            accounts=next;if(id.equals(getPreferences(MODE_PRIVATE).getString("wakePilotId",""))){getPreferences(MODE_PRIVATE).edit().remove("wakePilotId").commit();syncService();}pinned.remove(id);lastRecovery.remove(id);if(pinned.isEmpty()&&keepEnabled)stopKeep();
+            QuotaSync.get(this).forget(old);AutoProfiles.remove(this,id);accounts=next;pinned.remove(id);syncService();lastRecovery.remove(id);if(pinned.isEmpty()&&keepEnabled)stopKeep();
             // Best-effort cookie/storage cleanup immediately; full profile deletion at next process start.
             if(isolated)try{Profile p=ProfileStore.getInstance().getProfile(old);if(p!=null){p.getCookieManager().removeAllCookies(value->p.getCookieManager().flush());p.getWebStorage().deleteAllData();}}catch(Exception ignored){}
             renderHome();notifyUser(reset?"Sesi direset. Silakan login ulang.":"Profil lokal dihapus.");return true;
         }catch(Exception ex){notifyUser("Perubahan profil gagal: "+ex.getClass().getSimpleName());return false;}
     }
     private void chooseMapping(JSONObject a){mappingTarget=a.optString("id");if(room==null||room.getUrl()==null||!ROOM.equals(origin(Uri.parse(room.getUrl())))){notifyUser("Masuk ke Room terlebih dahulu, lalu kembali ke Opsi akun > Hubungkan Room.");mappingTarget="";return;}final String target=mappingTarget;room.evaluateJavascript("(async()=>{try{const b=document.querySelector('meta[name=\\\"agentpeerchat-base\\\"]')?.content||'';const r=await fetch(b+'/api/v1/principals?limit=100',{credentials:'same-origin'});if(!r.ok)return;const d=await r.json();window.AraRoom?.postMessage(JSON.stringify({action:'directory',items:(d.items||[]).filter(x=>x.kind==='agent'&&(x.active===1||x.active===true)).map(x=>({id:x.id,name:x.name}))}));}catch{}})()",null);ui.postDelayed(()->{if(target.equals(mappingTarget)){mappingTarget="";notifyUser("Daftar agent belum tersedia. Pastikan sudah login ke Room sebagai pemilik.");}},8000);}
-    private void showMappingDirectory(JSONArray items){String target=mappingTarget;mappingTarget="";JSONObject a=find(target);if(a==null||!"home".equals(screen))return;ArrayList<String> names=new ArrayList<>(),ids=new ArrayList<>();names.add("Lepas hubungan Room");ids.add("");for(int i=0;i<items.length()&&i<100;i++){JSONObject p=items.optJSONObject(i);if(p==null)continue;String id=p.optString("id"),name=p.optString("name");if(id.isEmpty()||id.length()>100||name.isEmpty()||name.length()>80)continue;names.add(name);ids.add(id);}if(names.size()==1&&a.optString("agentId").isEmpty()&&a.optString("agent").isEmpty()){notifyUser("Belum ada agent aktif di Room.");return;}new AlertDialog.Builder(this).setTitle("Hubungkan "+a.optString("label")).setItems(names.toArray(new String[0]),(d,n)->{try{JSONObject other=byAgent(ids.get(n));if(other!=null&&!target.equals(other.optString("id"))){notifyUser("Agent sudah terhubung ke profil lain.");return;}a.put("agentId",ids.get(n));a.put("agent",n==0?"":names.get(n));save();renderHome();notifyUser(n==0?"Hubungan Room dilepas.":"Agent terhubung.");}catch(Exception e){notifyUser("Pemetaan gagal.");}}).setNegativeButton("Batal",null).show();}
+    private void showMappingDirectory(JSONArray items){String target=mappingTarget;mappingTarget="";JSONObject a=find(target);if(a==null||!"home".equals(screen))return;ArrayList<String> names=new ArrayList<>(),ids=new ArrayList<>();names.add("Lepas hubungan Room");ids.add("");for(int i=0;i<items.length()&&i<100;i++){JSONObject p=items.optJSONObject(i);if(p==null)continue;String id=p.optString("id"),name=p.optString("name");if(id.isEmpty()||id.length()>100||name.isEmpty()||name.length()>80)continue;names.add(name);ids.add(id);}if(names.size()==1&&a.optString("agentId").isEmpty()&&a.optString("agent").isEmpty()){notifyUser("Belum ada agent aktif di Room.");return;}new AlertDialog.Builder(this).setTitle("Hubungkan "+a.optString("label")).setItems(names.toArray(new String[0]),(d,n)->{try{JSONObject other=byAgent(ids.get(n));if(other!=null&&!target.equals(other.optString("id"))){notifyUser("Agent sudah terhubung ke profil lain.");return;}if(!ids.get(n).equals(a.optString("agentId")))AutoProfiles.remove(this,target);a.put("agentId",ids.get(n));a.put("agent",n==0?"":names.get(n));save();syncService();renderHome();notifyUser(n==0?"Hubungan Room dilepas.":"Agent terhubung.");}catch(Exception e){notifyUser("Pemetaan gagal.");}}).setNegativeButton("Batal",null).show();}
     private void deleteProfile(JSONObject a){retireAccount(a,false);}
     private void finishFileChoice(Uri[] values){
         ValueCallback<Uri[]> cb=fileCallback;fileCallback=null;fileOwner=null;fileMultiple=false;
@@ -400,10 +418,10 @@ public class MainActivity extends Activity {
         return result.isEmpty()?null:result.toArray(new Uri[0]);
     }
     @Override protected void onActivityResult(int r,int c,Intent data){super.onActivityResult(r,c,data);if(r==SAVE_ROOM_ATTACHMENT){finishRoomSave(c,data);return;}if(r==PICK&&fileCallback!=null){try{finishFileChoice(selectedFiles(c,data,fileMultiple));}catch(Exception e){finishFileChoice(null);}}}
-    @Override public void onBackPressed(){if("muse".equals(screen)){if(muse!=null&&popups.containsKey(muse)){closePopup(muse);return;}if(muse!=null&&muse.canGoBack()){muse.goBack();return;}returnFromMuse();return;}if("room".equals(screen)){backFromRoom();return;}if(roomNotifications||wakePilotEnabled()||(keepEnabled&&!pinned.isEmpty())){moveTaskToBack(true);return;}super.onBackPressed();}
+    @Override public void onBackPressed(){if("muse".equals(screen)){if(muse!=null&&popups.containsKey(muse)){closePopup(muse);return;}if(muse!=null&&muse.canGoBack()){muse.goBack();return;}returnFromMuse();return;}if("room".equals(screen)){backFromRoom();return;}if(enabled("quotaBackground")||AutoProfiles.any(this)||roomNotifications||wakePilotEnabled()||(keepEnabled&&!pinned.isEmpty())){moveTaskToBack(true);return;}super.onBackPressed();}
     @Override protected void onPause(){super.onPause();resumed=false;stopQuotas();ui.removeCallbacks(tick);pauseCurrent();for(String id:warm.keySet())flushProfile(profileName(id));flushProfile("ara_room_v1");}
     @Override protected void onStop(){super.onStop();if(!keepEnabled||pinned.isEmpty()){KeepAliveService.setActivityVisible(false);return;}if(fileCallback!=null||(muse!=null&&popups.containsKey(muse)))return;for(String id:new ArrayList<>(pinned)){WebView w=warm.get(id);if(w==null)continue;String url=w.getUrl();if(url!=null&&MUSE_ORIGIN.equals(origin(Uri.parse(url)))){resumeUrls.put(id,url);KeepAliveService.rememberSlotUrl(id,url);}if(w==muse&&"muse".equals(screen))resumeMuseId=id;closeWarm(id);}KeepAliveService.setActivityVisible(false);}
-    @Override protected void onResume(){super.onResume();resumed=true;KeepAliveService.setActivityVisible(true);syncService();if(keepEnabled)applyKeep();if(resumeMuseId!=null){String id=resumeMuseId;resumeMuseId=null;JSONObject a=find(id);if(a!=null&&"muse".equals(screen))openMuse(a);}ui.removeCallbacks(tick);ui.post(tick);if("room".equals(screen)&&room!=null)room.onResume();if("muse".equals(screen)&&muse!=null){muse.onResume();WebView p=popups.get(muse);if(p!=null)p.onResume();sessionStarted=SystemClock.elapsedRealtime();}}
+    @Override protected void onResume(){super.onResume();resumed=true;QuotaSync.get(this).listener=()->{if(resumed&&"home".equals(screen))renderHome();};QuotaSync.get(this).background(false);KeepAliveService.setActivityVisible(true);syncService();if(keepEnabled)applyKeep();if(resumeMuseId!=null){String id=resumeMuseId;resumeMuseId=null;JSONObject a=find(id);if(a!=null&&"muse".equals(screen))openMuse(a);}ui.removeCallbacks(tick);ui.post(tick);if("home".equals(screen))renderHome();if("room".equals(screen)&&room!=null)room.onResume();if("muse".equals(screen)&&muse!=null){muse.onResume();WebView p=popups.get(muse);if(p!=null)p.onResume();sessionStarted=SystemClock.elapsedRealtime();}}
     @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);handleIntent(i);}
     @Override protected void onDestroy(){resumed=false;stopQuotas();ui.removeCallbacksAndMessages(null);recordSession();io.shutdownNow();attachmentIo.shutdownNow();RoomAttachmentFiles.remove(pendingRoomSave);pendingRoomSave=null;closeRoomAttachment();finishFileChoice(null);for(String id:new ArrayList<>(warm.keySet()))closeWarm(id);if(home!=null)destroyView(home);if(room!=null)destroyView(room);KeepAliveService.setActivityVisible(false);super.onDestroy();}
     private void destroyView(WebView v){if(v==null)return;if(fileOwner==v)finishFileChoice(null);blankGeneration.remove(v);blankRetried.remove(v);try{if(v.getParent() instanceof ViewGroup)((ViewGroup)v.getParent()).removeView(v);v.stopLoading();v.destroy();}catch(Exception ignored){}}
@@ -482,7 +500,7 @@ public class MainActivity extends Activity {
     private void dockAction(LinearLayout row,String kind,int tint,String desc,Runnable action){DockIcon icon=new DockIcon(kind,tint,19,desc,action);row.addView(icon,new LinearLayout.LayoutParams(dp(33),dp(34)));}
     private void dockChip(LinearLayout row,String kind,String label,String desc,Runnable action){LinearLayout chip=new LinearLayout(this);chip.setGravity(Gravity.CENTER);chip.setBackground(round(0xfff6b531,11,0));chip.setContentDescription(desc);chip.setOnClickListener(v->action.run());chip.setFocusable(true);DockIcon icon=new DockIcon(kind,0xff1b1b1f,15,desc,null);icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);chip.addView(icon,new LinearLayout.LayoutParams(dp(20),dp(30)));TextView t=dockLabel(label,0xff1b1b1f,10);t.setTypeface(null,android.graphics.Typeface.BOLD);chip.addView(t);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(30),1);lp.setMargins(dp(2),0,dp(2),0);row.addView(chip,lp);}
     private void showFloating(){if(muse==null||!"muse".equals(screen)||popups.containsKey(muse))return;if(floating!=null)host.removeView(floating);floating=new LinearLayout(this);floating.setOrientation(LinearLayout.VERTICAL);floating.setPadding(dp(5),dp(3),dp(5),dp(3));floating.setBackground(round(0xf51b1b1f,expanded?20:24,0xff465047));floating.setElevation(dp(6));
-        JSONObject a=find(activeId);String label=a==null?"Muse":a.optString("label");int accent=profileAccent(a);JSONObject quota=a==null?null:a.optJSONObject("quota");String pct=quota!=null&&!quota.isNull("weekly")?" • "+quota.optInt("weekly")+"%":"";
+        JSONObject a=find(activeId);String label=a==null?"Muse":a.optString("label");int accent=profileAccent(a);JSONObject quota=a==null?null:QuotaSync.get(this).latest(a);String pct=quota!=null&&!quota.isNull("weekly")?" • "+quota.optInt("weekly")+"%":"";
         LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);floating.addView(top,new LinearLayout.LayoutParams(-2,-2));DockIcon grip=new DockIcon("grip",0xff8a948d,14,"Geser panel akun",null);top.addView(grip,new LinearLayout.LayoutParams(dp(21),dp(34)));
         View dragSurface;
         if(!expanded){
@@ -566,115 +584,32 @@ public class MainActivity extends Activity {
         String url=v.getUrl();if(url==null||!MUSE_ORIGIN.equals(origin(Uri.parse(url)))||v.getProgress()<80){next.run();return;}
         v.evaluateJavascript("window.araMuseAction && window.araMuseAction("+JSONObject.quote(action)+")",result->{if(!"true".equals(result))next.run();});
     }
-    // One temporary, profile-bound document at a time. No Room or warm slot.
-    private final ArrayDeque<String> quotaQueue=new ArrayDeque<>();
-    private WebView quotaView;
-    private long quotaDue;
-    private int quotaTotal,quotaOK;
-    private boolean quotaRunning;
-    private String quotaSummary="",quotaAction="";
-    private final Runnable quotaTimeout=()->finishQuota(null);
-    private final Runnable quotaStep=this::nextQuota;
-
-    private void startQuotas(boolean manual){
-        if(!resumed||!bridge||!isolated||quotaRunning)return;
-        long now=SystemClock.elapsedRealtime();
-        if(!manual&&now<quotaDue)return;
-        quotaDue=now+300000L;
-        for(int i=0;i<accounts.length();i++){
-            String id=accounts.optJSONObject(i).optString("id");
-            if(hasCookies(id))quotaQueue.add(id);
-        }
-        quotaTotal=quotaQueue.size();
-        quotaOK=0;
-        if(quotaTotal==0){
-            quotaSummary="Belum ada sesi Muse";
-            if(manual)renderHome();
-            return;
-        }
-        quotaRunning=true;
-        quotaSummary="Memeriksa "+quotaTotal+" sesi…";
-        if("home".equals(screen))renderHome();
-        nextQuota();
-    }
-    private void nextQuota(){
-        if(!resumed||!quotaRunning)return;
-        String id=quotaQueue.poll();
-        if(id==null){
-            quotaRunning=false;
-            quotaSummary=quotaOK+"/"+quotaTotal+" sesi diperbarui";
-            if("home".equals(screen))renderHome();
-            return;
-        }
-        if(find(id)==null||!hasCookies(id)){ui.post(quotaStep);return;}
-        String profile=profileName(id);
-        try{
-            WebView w=new WebView(this);
-            quotaView=w;
-            WebViewCompat.setProfile(w,profile);
-            w.getSettings().setAllowFileAccess(false);
-            w.getSettings().setAllowContentAccess(false);
-            w.getSettings().setJavaScriptEnabled(true);
-            WebViewCompat.addWebMessageListener(w,"AraMuse",Collections.singleton(MUSE_ORIGIN),(v,msg,src,main,reply)->{
-                if(!main||v!=quotaView||!MUSE_ORIGIN.equals(src.toString()))return;
-                String raw=msg.getData();
-                ui.post(()->{
-                    if(v!=quotaView)return;
-                    JSONObject row=find(id);
-                    try{
-                        if(row!=null&&profile.equals(profileName(id))&&raw!=null&&raw.length()<4096){
-                            JSONObject result=new JSONObject(raw);
-                            String key=result.optString("actionId");
-                            if(key.matches("[0-9a-f]{40,42}"))quotaAction=key;
-                            JSONObject q=result.optJSONObject("quota");
-                            if(q!=null&&hasCookies(id)){
-                                long stamp=System.currentTimeMillis();
-                                q.put("syncedAt",stamp);
-                                row.put("quota",q).put("quotaSyncedAt",stamp);
-                                save();
-                                quotaOK++;
-                            }
-                        }
-                    }catch(Exception ignored){}
-                    finishQuota(v);
-                });
-            });
-            w.setWebViewClient(new WebViewClient(){
-                @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return true;}
-                @Override public void onPageFinished(WebView v,String url){
-                    if(v==quotaView)v.evaluateJavascript("window.__araQuotaOnly=true;window.__araAction="+JSONObject.quote(quotaAction)+";"+asset("muse-observer.js"),null);
-                }
-                @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail){
-                    if(v==quotaView)finishQuota(v);
-                    return true;
-                }
-            });
-            ui.postDelayed(quotaTimeout,45000);
-            w.loadDataWithBaseURL(MUSE_ORIGIN+"/","<!doctype html><html><head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; connect-src 'self'\"></head><body></body></html>","text/html","UTF-8",null);
-        }catch(Exception ignored){finishQuota(null);}
-    }
-    private void finishQuota(WebView source){
-        if(source!=null&&quotaView!=source)return;
-        ui.removeCallbacks(quotaTimeout);
-        WebView old=quotaView;
-        quotaView=null;
-        destroyView(old);
-        if(quotaRunning)ui.postDelayed(quotaStep,350);
-    }
+    private void startQuotas(boolean manual){QuotaSync.get(this).startQuotas(manual);}
     private void stopQuotas(){
-        if(quotaRunning){quotaDue=0;quotaSummary="";}
-        quotaRunning=false;
-        quotaQueue.clear();
-        ui.removeCallbacks(quotaStep);
-        finishQuota(null);
+        QuotaSync q=QuotaSync.get(this);q.listener=null;
+        q.background(!getSystemService(PowerManager.class).isPowerSaveMode()&&getPreferences(MODE_PRIVATE).getBoolean("quotaBackground",false)&&KeepAliveService.running);
     }
-
+    private boolean enabled(String key){return getPreferences(MODE_PRIVATE).getBoolean(key,false);}
+    private void showQuotaSettings(JSONObject data,JSONArray rows)throws JSONException{
+        QuotaSync.get(this).decorate(data,rows);
+        data.put("quotaBackground",enabled("quotaBackground")).put("quotaAlerts",enabled("quotaAlerts"));
+        data.put("permission",getSystemService(NotificationManager.class).areNotificationsEnabled());
+        data.put("batterySaver",getSystemService(PowerManager.class).isPowerSaveMode());
+        AutoProfiles.decorate(this,data,rows);
+    }
+    @Override public void onTrimMemory(int level){
+        super.onTrimMemory(level);
+        if(level>=TRIM_MEMORY_RUNNING_LOW){
+            for(String id:new ArrayList<>(warm.keySet()))
+                if(!id.equals(activeId)&&!(keepEnabled&&pinned.contains(id))&&!popups.containsKey(warm.get(id))&&warm.get(id)!=fileOwner)closeWarm(id);
+        }
+    }
     private void requestQuota(WebView v,boolean manual){if(v==null)return;String url=v.getUrl();if(url==null||!MUSE_ORIGIN.equals(origin(Uri.parse(url))))return;v.evaluateJavascript("window.araRefreshQuota && (window.araRefreshQuota("+manual+"),true)",null);}
     private void webAction(String action){if(muse==null)return;String url=muse.getUrl();if(url==null||!MUSE_ORIGIN.equals(origin(Uri.parse(url)))){notifyUser("Buka Muse dan selesaikan login terlebih dahulu.");return;}String script="window.araMuseAction && window.araMuseAction("+JSONObject.quote(action)+")";muse.evaluateJavascript(script,res->{if(!"true".equals(res)&&!"approval".equals(action))notifyUser("Pintasan belum tersedia di halaman ini.");});}
     private void createChannels(){NotificationManager n=(NotificationManager)getSystemService(NOTIFICATION_SERVICE);n.createNotificationChannel(new NotificationChannel("messages","Pesan Muse",NotificationManager.IMPORTANCE_DEFAULT));n.createNotificationChannel(new NotificationChannel("approvals","Persetujuan Muse",NotificationManager.IMPORTANCE_HIGH));n.createNotificationChannel(new NotificationChannel("decisions","Keputusan Muse",NotificationManager.IMPORTANCE_HIGH));PendingMonitor.createChannel(this);}
     private void alertAccount(JSONObject a,String channel,String text){if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return;try{String id=a.optString("id");Intent i=new Intent(this,MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra("accountId",id).putExtra("approval","approvals".equals(channel)).putExtra("decision","decisions".equals(channel));PendingIntent pi=PendingIntent.getActivity(this,(id+channel).hashCode(),i,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);Notification n=new Notification.Builder(this,channel).setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(a.optString("label")).setContentText(text).setContentIntent(pi).setAutoCancel(true).build();((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).notify((id+channel).hashCode(),n);}catch(Exception ignored){}}
-    private void handleIntent(Intent i){if(i==null)return;if(i.getBooleanExtra("pendingReview",false)){i.removeExtra("pendingReview");showHome("approval");return;}String thread=i.getStringExtra("roomThread");if(thread!=null&&thread.matches("thr_[A-Za-z0-9_-]{1,100}")){i.removeExtra("roomThread");showRoom();if(room!=null)room.loadUrl(ROOM+"/#thread="+thread);return;}if(i.getBooleanExtra("stopKeepAlive",false)){i.removeExtra("stopKeepAlive");stopKeep();}String id=i.getStringExtra("accountId");if(id!=null){JSONObject a=find(id);i.removeExtra("accountId");if(a!=null){if(i.getBooleanExtra("decision",false))reviewMuse(a,"decision");else if(i.getBooleanExtra("approval",false))reviewMuse(a,"approval");else openMuse(a);}}}
-    private void acceptTelemetry(String id,String raw){if(raw==null||raw.length()>15000)return;JSONObject a=find(id);if(a==null||!warm.containsKey(id))return;try{JSONObject j=new JSONObject(raw);String type=j.optString("type");if("quotaStatus".equals(type)){String status=j.optString("status");notifyUser("ok".equals(status)?"Kuota "+a.optString("label")+" tersinkron.":"busy".equals(status)?"Sinkronisasi kuota sedang berjalan.":"Kuota belum tersedia. Buka panel penggunaan di Muse untuk mencoba lagi.");return;}if("message".equals(type)){if(!resumed||!"muse".equals(screen)||!id.equals(activeId)){a.put("unread",a.optInt("unread")+1);alertAccount(a,"messages","Pesan baru terdeteksi di Muse");}}else if("snapshot".equals(type)){if(j.has("name"))a.put("detectedName",j.optString("name").substring(0,Math.min(100,j.optString("name").length())));if(j.has("quota")){JSONObject q=j.getJSONObject("quota");a.put("quota",q);a.put("quotaSyncedAt",q.optLong("syncedAt",System.currentTimeMillis()));}if(j.has("vmState"))a.put("vmState",j.optString("vmState"));if(j.has("vmName"))a.put("vmName",j.optString("vmName"));if(j.has("expired"))a.put("expired",j.optBoolean("expired"));if(j.has("tasks"))a.put("tasks",j.getJSONArray("tasks"));if(j.has("decisionCount")){int count=Math.max(0,Math.min(50,j.optInt("decisionCount")));String key=j.optString("decisionKey","");if(key.length()<=40){if(count>0&&!key.equals(a.optString("decisionKey"))){alertAccount(a,"decisions","Kartu keputusan terlihat di Muse · tinjau secara manual");}a.put("decisionCount",count);a.put("decisionKey",key);a.put("decisionObservedAt",System.currentTimeMillis());}}if(j.optBoolean("approvalUnknown")){a.remove("approvals");a.remove("approvalObservedAt");a.remove("approvalScope");}if(j.has("approvals")){int count=Math.max(0,j.optInt("approvals"));String key=j.optString("approvalKey");boolean freshKey="loaded".equals(j.optString("approvalScope"))&&key.matches("[0-9a-f]{1,8}");if(count>0&&(freshKey?(!key.equals(a.optString("approvalLastKey"))&&count>=a.optInt("approvals")):count>a.optInt("approvals")))alertAccount(a,"approvals",count+" persetujuan menunggu");if(freshKey)a.put("approvalLastKey",key);a.put("approvals",count);a.put("approvalObservedAt",System.currentTimeMillis());String scope=j.optString("approvalScope");a.put("approvalScope",Arrays.asList("loaded","panel","visible").contains(scope)?scope:"visible");}JSONArray candidates=j.optJSONArray("approvalCandidates");if(candidates!=null)a.put("approvalCandidateCount",Math.min(12,candidates.length()));considerApproval(a,candidates);a.put("observedAt",System.currentTimeMillis());}else return;save();if("home".equals(screen)&&resumed)renderHome();}catch(Exception ignored){}}
+    private void handleIntent(Intent i){if(i==null)return;if(i.getBooleanExtra("quotaReview",false)){i.removeExtra("quotaReview");showHome("accounts");return;}if(i.getBooleanExtra("pendingReview",false)){i.removeExtra("pendingReview");showHome("approval");return;}String thread=i.getStringExtra("roomThread");if(thread!=null&&thread.matches("thr_[A-Za-z0-9_-]{1,100}")){i.removeExtra("roomThread");showRoom();if(room!=null)room.loadUrl(ROOM+"/#thread="+thread);return;}if(i.getBooleanExtra("stopKeepAlive",false)){i.removeExtra("stopKeepAlive");stopKeep();}String id=i.getStringExtra("accountId");if(id!=null){JSONObject a=find(id);i.removeExtra("accountId");if(a!=null){if(i.getBooleanExtra("decision",false))reviewMuse(a,"decision");else if(i.getBooleanExtra("approval",false))reviewMuse(a,"approval");else openMuse(a);}}}
+    private void acceptTelemetry(String id,String raw){if(raw==null||raw.length()>15000)return;JSONObject a=find(id);if(a==null||!warm.containsKey(id))return;try{JSONObject j=new JSONObject(raw);String type=j.optString("type");if("quotaStatus".equals(type)){String status=j.optString("status");notifyUser("ok".equals(status)?"Kuota "+a.optString("label")+" tersinkron.":"busy".equals(status)?"Sinkronisasi kuota sedang berjalan.":"page".equals(status)?"Data halaman saja · server belum terkonfirmasi":"Kuota belum tersedia. Coba kembali.");return;}if("message".equals(type)){if(!resumed||!"muse".equals(screen)||!id.equals(activeId)){a.put("unread",a.optInt("unread")+1);alertAccount(a,"messages","Pesan baru terdeteksi di Muse");}}else if("snapshot".equals(type)){if(j.has("name"))a.put("detectedName",j.optString("name").substring(0,Math.min(100,j.optString("name").length())));if(j.has("quota")||j.has("sessionAt"))QuotaSync.get(this).accept(a,j,false);if(j.has("vmState"))a.put("vmState",j.optString("vmState"));if(j.has("vmName"))a.put("vmName",j.optString("vmName"));if(j.has("tasks"))a.put("tasks",j.getJSONArray("tasks"));if(j.has("decisionCount")){int count=Math.max(0,Math.min(50,j.optInt("decisionCount")));String key=j.optString("decisionKey","");if(key.length()<=40){if(count>0&&!key.equals(a.optString("decisionKey"))){alertAccount(a,"decisions","Kartu keputusan terlihat di Muse · tinjau secara manual");}a.put("decisionCount",count);a.put("decisionKey",key);a.put("decisionObservedAt",System.currentTimeMillis());}}if(j.optBoolean("approvalUnknown")){a.remove("approvals");a.remove("approvalObservedAt");a.remove("approvalScope");}if(j.has("approvals")){int count=Math.max(0,j.optInt("approvals"));String key=j.optString("approvalKey");boolean freshKey="loaded".equals(j.optString("approvalScope"))&&key.matches("[0-9a-f]{1,8}");if(count>0&&(freshKey?(!key.equals(a.optString("approvalLastKey"))&&count>=a.optInt("approvals")):count>a.optInt("approvals")))alertAccount(a,"approvals",count+" persetujuan menunggu");if(freshKey)a.put("approvalLastKey",key);a.put("approvals",count);a.put("approvalObservedAt",System.currentTimeMillis());String scope=j.optString("approvalScope");a.put("approvalScope",Arrays.asList("loaded","panel","visible").contains(scope)?scope:"visible");}JSONArray candidates=j.optJSONArray("approvalCandidates");if(candidates!=null)a.put("approvalCandidateCount",Math.min(12,candidates.length()));considerApproval(a,candidates);a.put("observedAt",System.currentTimeMillis());}else return;save();if("home".equals(screen)&&resumed)renderHome();}catch(Exception ignored){}}
     private void recordSession(){if(sessionStarted==0)return;JSONObject a=activeId==null?null:find(activeId);long seconds=Math.max(0,(SystemClock.elapsedRealtime()-sessionStarted)/1000);sessionStarted=0;if(a!=null)try{a.put("sessionSeconds",a.optLong("sessionSeconds")+seconds);save();}catch(Exception ignored){}}
     private void recordDaily(){try{String day=new java.text.SimpleDateFormat("yyyy-MM-dd",Locale.US).format(new Date());JSONObject o=new JSONObject(getPreferences(MODE_PRIVATE).getString("daily","{}"));o.put(day,o.optInt(day)+1);getPreferences(MODE_PRIVATE).edit().putString("daily",o.toString()).apply();}catch(Exception ignored){}}
     private void collectLocal(){try{Runtime rt=Runtime.getRuntime();ActivityManager.MemoryInfo mi=new ActivityManager.MemoryInfo();((ActivityManager)getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(mi);telemetry.put("heapUsed",(rt.totalMemory()-rt.freeMemory())/1048576);telemetry.put("heapMax",rt.maxMemory()/1048576);telemetry.put("ramUsed",(mi.totalMem-mi.availMem)/1048576);telemetry.put("ramTotal",mi.totalMem/1048576);telemetry.put("freeMb",getFilesDir().getUsableSpace()/1048576);telemetry.put("webview",WebView.getCurrentWebViewPackage()==null?"—":WebView.getCurrentWebViewPackage().versionName);telemetry.put("warm",warm.size());telemetry.put("updatedAt",System.currentTimeMillis());JSONObject daily=new JSONObject(getPreferences(MODE_PRIVATE).getString("daily","{}"));JSONArray days=new JSONArray();Calendar cal=Calendar.getInstance();cal.add(Calendar.DAY_OF_YEAR,-6);for(int i=0;i<7;i++){String day=new java.text.SimpleDateFormat("yyyy-MM-dd",Locale.US).format(cal.getTime());days.put(new JSONObject().put("day",day.substring(5)).put("count",daily.optInt(day)));cal.add(Calendar.DAY_OF_YEAR,1);}telemetry.put("daily",days);}catch(Exception ignored){}}

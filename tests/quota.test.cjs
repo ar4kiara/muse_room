@@ -6,12 +6,15 @@ const received=[];
 const sandbox={window:{AraMuse:{postMessage:s=>received.push(JSON.parse(s))},addEventListener(){}},document:{readyState:'loading',addEventListener(){},querySelectorAll(){return []},querySelector(){return null},body:null},location:{origin:'https://muse.ai'}};
 vm.createContext(sandbox);
 vm.runInContext(observer.replace(/\}\)\(\);\s*$/,'globalThis.test={normalizeQuota,parseQuotaResponse,publishQuota};})();'),sandbox);
-const q=sandbox.test.normalizeQuota({usage:{percentUsed:0},usageRowLabel:'Paket gratis',statusSubtitle:'Batas mingguan diatur ulang pada 13 Des',topupRowValueLabel:'0% digunakan (sisa 1 M token)',topupTotal:1000000,topupBalance:1000000});
+const q=sandbox.test.normalizeQuota({usage:{percentUsed:0},usageRowLabel:'Paket gratis',statusSubtitle:'Batas mingguan diatur ulang pada 13 Des',topupRowValueLabel:'0% digunakan (sisa 1 M token)',topupRowLabel:'Permanent',topupTotal:1000000,topupBalance:1000000});
 assert.equal(q.weekly,0);assert.equal(q.additional,0);assert.equal(q.plan,'Paket gratis');assert.equal(q.permanent,true);assert.match(q.additionalText,/1 M token/);
 const en=sandbox.test.parseQuotaResponse('1:{"subscription":{"usage":{"percentUsed":74},"statusSubtitle":"Weekly limit resets on Dec 13","tier":{"name":"Free"},"topupTotal":1000000,"topupBalance":500000,"topupRowValueLabel":"50% used (500K left)"}}');
-assert.equal(en.weekly,74);assert.equal(en.additional,50);assert.equal(en.plan,'Free');assert.equal(en.permanent,true);
+assert.equal(en.weekly,74);assert.equal(en.additional,50);assert.equal(en.plan,'Free');assert.equal(en.permanent,false);
 assert.equal(sandbox.test.normalizeQuota({}),null);
 sandbox.test.publishQuota(q,true);assert.ok(received[0].quota.syncedAt>0);
+sandbox.test.publishQuota({...q,weekly:23});
+assert.equal(received[1].quota.source,'page');
+assert.equal(received[1].quota.syncedAt,undefined);
 const section=source.slice(source.indexOf('function statusTags(a)'),source.indexOf('function renderApproval()'));
 const ui=new Function('esc','ic','formatMoment',section+'\nreturn quotaHtml;')(v=>String(v??''),()=>'',()=>'08 Des, 13:50');
 const display=ui({id:'test',cookie:true,quota:{...q,syncedAt:123}});
@@ -19,9 +22,9 @@ for(const field of ['Kuota Token','Paket gratis','Weekly','Additional · Permane
 assert.ok(ui({id:'test',cookie:true}).includes('Menunggu sinkronisasi'));
 console.log('Quota parsing and full-card rendering checks passed.');
 
-async function runSession(key,fetch){
+async function runSession(key,fetch,check=false){
   const result=[];
-  const window={__araQuotaOnly:true,__araAction:key,fetch,AraMuse:{postMessage:s=>result.push(JSON.parse(s))}};
+  const window={__araQuotaOnly:true,__araSessionCheck:check,__araAction:key,fetch,AraMuse:{postMessage:s=>result.push(JSON.parse(s))}};
   vm.runInNewContext(observer,{window,location:{origin:'https://muse.ai',href:'https://muse.ai/'},URL,AbortSignal,performance:{getEntriesByType:()=>[]}});
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(result.length,1);
@@ -42,13 +45,37 @@ async function runSession(key,fetch){
     assert.equal(url,'https://muse.ai/_next/static/app.js');
     return reply('"'+key+'", "fetchSubscriptionAction"');
   }}
+  for(const status of [401,403,429]){
+    let n=0;
+    const blocked=await runSession(key,async()=>{n++;return {status,ok:false}},true);
+    assert.equal(blocked.status,String(status));assert.equal(n,1);
+  }
   const first=await runSession('',session(0));
   assert.equal(first.quota.weekly,0);
   assert.equal(first.actionId,key);
   assert.equal((await runSession(first.actionId,session(87))).quota.weekly,87);
   assert.equal(calls.length,4);
-  assert.equal((await runSession(key,async()=>{throw Error('offline')})).status,'unavailable');
+  assert.equal((await runSession(key,async()=>{throw Error('offline')})).status,'network');
   assert.equal((await runSession('',async()=>reply('<html>Login</html>'))).quota,undefined);
   assert.ok(html.includes('data-action="syncAllQuotas"'));
   console.log('Quota-only session fixtures passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
+
+const panel={esc:String,Date};
+vm.createContext(panel);
+vm.runInContext(source.slice(source.indexOf('let sortQuota'),source.indexOf('function referenceHeader')),panel);
+assert.equal(panel.networkState('HTTP 500'),'Gangguan server');
+assert.equal(panel.networkState('HTTP 401'),'Akses dibatasi');
+assert.equal(panel.networkState('HTTP 200'),'Online');
+const fresh={verified:true,id:'a',label:'A',quota:{weekly:20,syncedAt:Date.now(),source:'server'}};
+assert.equal(panel.available(fresh),80);
+assert.equal(panel.available({...fresh,verified:false}),-1);
+assert.equal(panel.available({...fresh,failure:'network'}),-1);
+assert.equal(panel.available({...fresh,quota:{...fresh.quota,syncedAt:1}}),-1);
+assert.match(panel.toolsQuota([fresh]),/80%/);
+assert.match(panel.pilots({accounts:[{...fresh,agentId:'agt_x',agent:'Tester'}]}),/autoProfile/);
+assert.match(panel.historyPanel([{label:'A',history:[{date:'2026-12-19',used:50}]}]),/7 hari/);
+const tools=fs.readFileSync('app/src/main/assets/room-tools.js','utf8');
+new vm.Script(tools);
+assert.ok(tools.includes("await check();\n           await api('/messages'"));
+console.log('Studio v0.4.0: freshness, status, recommendation, pilot and Room tool checks passed');

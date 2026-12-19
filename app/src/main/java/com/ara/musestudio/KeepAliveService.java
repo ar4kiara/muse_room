@@ -26,6 +26,7 @@ public final class KeepAliveService extends Service {
         boolean enabled=prefs.getBoolean("roomNotifications",true);
         if(enabled)notifier.poll();else notificationStatus="Nonaktif";
         if(wakePilot!=null)wakePilot.poll();
+        if(!activityVisible)QuotaSync.get(KeepAliveService.this).background(prefs.getBoolean("quotaBackground",false)&&!getSystemService(android.os.PowerManager.class).isPowerSaveMode());
         syncSlots();
         ui.postDelayed(this,30000);
     }};
@@ -55,6 +56,6 @@ public final class KeepAliveService extends Service {
         ui.removeCallbacks(tick);ui.post(tick);
         return START_NOT_STICKY;
     }
-    @Override public void onDestroy(){running=false;notificationStatus="Layanan berhenti";ui.removeCallbacksAndMessages(null);if(slots!=null)slots.clear();if(notifier!=null)notifier.close();if(wakePilot!=null)wakePilot.close();if(instance==this)instance=null;stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
+    @Override public void onDestroy(){running=false;QuotaSync.get(this).background(false);notificationStatus="Layanan berhenti";ui.removeCallbacksAndMessages(null);if(slots!=null)slots.clear();if(notifier!=null)notifier.close();if(wakePilot!=null)wakePilot.close();if(instance==this)instance=null;stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
     @Override public IBinder onBind(Intent intent){return null;}
 }
