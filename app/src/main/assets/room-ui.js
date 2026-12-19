@@ -125,6 +125,9 @@ html.ara-room .setup-help p{color:#14493f!important;font-size:11px!important}
 html.ara-room .text-button,html.ara-room .nav-item,html.ara-room .brand,html.ara-room .instance,html.ara-room .eyebrow{color:#1f5e52!important}
 html.ara-room .nav-item.active{background:#e6f4ef!important}
 html.ara-room .ara-open-profile{background:#e6f4ef!important;border:1px solid #bfe3d8!important;color:#1f5e52!important;font-size:9px!important;border-radius:8px!important;padding:3px 6px!important;min-height:25px!important;white-space:nowrap!important;cursor:pointer!important}
+html.ara-room .ara-attachment-actions{display:flex!important;flex-wrap:wrap!important;gap:6px!important;margin:6px 0 1px!important}
+html.ara-room .ara-attachment-actions button{padding:6px 9px!important;min-height:32px!important;border-radius:9px!important;border:1px solid #bfe3d8!important;background:#e6f4ef!important;color:#1f5e52!important;font-size:12px!important;font-weight:650!important;cursor:pointer!important}
+html.ara-room .private-attachment .artifact-link{overflow-wrap:anywhere!important}
 html.ara-room #ara-pending{display:flex;align-items:center;gap:6px;background:#faf4df;color:#5e5a4d;padding:4px 10px;font-size:10px}
 html.ara-room .ara-dots{display:inline-flex;gap:3px}html.ara-room .ara-dots i{width:5px;height:5px;border-radius:50%;background:#2a7566;animation:araBounce 1.2s infinite}
 html.ara-room .ara-dots i:nth-child(2){animation-delay:.15s}html.ara-room .ara-dots i:nth-child(3){animation-delay:.3s}
@@ -163,12 +166,31 @@ html.ara-room .ara-dots i:nth-child(2){animation-delay:.15s}html.ara-room .ara-d
      if(e.closest('.bubble,.message-quote,.thread-copy,.message-meta,#ara-language'))continue;
      let old=originalAttr.get(e)||{};for(const a of ['placeholder','aria-label','title']){let v=e.getAttribute(a);if(!v)continue;let orig=old[a];if(!orig||v!==orig&&v!==idLabels[orig]){orig=v;if(!Object.prototype.hasOwnProperty.call(idLabels,orig))continue;old[a]=orig}let next=language==='id'?idLabels[orig]:orig;if(next&&v!==next)e.setAttribute(a,next)}originalAttr.set(e,old)
    }
-   const top=document.querySelector('.language-toolbar');if(top&&!document.getElementById('ara-language')){const native=top.querySelector('select[data-language-switch]');if(native){native.value='en';native.dispatchEvent(new Event('change',{bubbles:true}));native.style.display='none'}const picker=document.createElement('select');picker.id='ara-language';picker.setAttribute('aria-label','Bahasa / Language');for(const [v,label] of [['id','ID'],['en','EN']]){const opt=document.createElement('option');opt.value=v;opt.textContent=label;picker.append(opt)}picker.value=language;picker.addEventListener('change',()=>{language=picker.value;try{localStorage.setItem('ara.ui.language',language)}catch{}translateUi()});top.append(picker)}
+   const top=document.querySelector('.language-toolbar');if(top&&!document.getElementById('ara-language')){const native=top.querySelector('select[data-language-switch]');if(native){native.value='en';native.dispatchEvent(new Event('change',{bubbles:true}));native.style.display='none'}const picker=document.createElement('select');picker.id='ara-language';picker.setAttribute('aria-label','Bahasa / Language');for(const [v,label] of [['id','ID'],['en','EN']]){const opt=document.createElement('option');opt.value=v;opt.textContent=label;picker.append(opt)}picker.value=language;picker.addEventListener('change',()=>{language=picker.value;try{localStorage.setItem('ara.ui.language',language)}catch{}translateUi();const list=document.getElementById("message-list");if(list)attachmentControls(list)});top.append(picker)}
  }
  document.addEventListener('click',e=>{const m=e.target.closest('#message-list .message');if(!m||e.target.closest('button,a,input,textarea'))return;for(const a of document.querySelectorAll('.ara-actions-open'))if(a!==m)a.classList.remove('ara-actions-open');m.classList.toggle('ara-actions-open')});
 
+ // Room emits canonical artifact links; use only authenticated same-origin private attachments.
+ function attachmentUrl(link){try{const u=new URL(link.href);if(u.origin!==location.origin||!/^\/api\/v1\/attachments\/att_[0-9a-f]{32}$/.test(u.pathname))return '';return u.origin+u.pathname}catch{return ''}}
+ function attachmentControls(list){
+   if(!window.AraRoom)return;
+   for(const bubble of list.querySelectorAll('.bubble.private-attachment')){
+     const link=bubble.querySelector('a.artifact-link'),url=link&&attachmentUrl(link);if(!url)continue;
+     let actions=bubble.querySelector('.ara-attachment-actions');
+     if(!actions){
+       const send=(action,e)=>{if(!e.isTrusted)return;e.preventDefault();e.stopPropagation();window.AraRoom.postMessage(JSON.stringify({action,url}))};
+       actions=document.createElement('div');actions.className='ara-attachment-actions';
+       for(const action of ['attachmentDownload','attachmentShare']){const btn=document.createElement('button');btn.type='button';btn.addEventListener('click',e=>send(action,e));actions.append(btn);}
+       link.addEventListener('click',e=>send('attachmentDownload',e));
+       bubble.append(actions);
+     }
+     const labels=language==='id'?['Unduh','Bagikan']:['Download','Share'];
+     for(let i=0;i<2;i++)if(actions.children[i].textContent!==labels[i])actions.children[i].textContent=labels[i];
+   }
+ }
  let queued=false;
  function update(){queued=false;translateUi();const list=document.getElementById('message-list');const composer=document.getElementById('compose-form');const header=document.querySelector('#chat-active .chat-header');if(!list||!composer||!header)return;
+  attachmentControls(list);
   if(window.AraRoom&&!header.querySelector('.ara-open-profile')){let b=button(()=>document.getElementById('chat-title')?.textContent||'');b.id='ara-open-current';header.append(b)}
   const title=document.getElementById('chat-title')?.textContent||'';const current=document.getElementById('ara-open-current');if(current){const avatar=document.getElementById('chat-avatar');const group=!!avatar?.querySelector('.is-group,.group-glyph')||avatar?.classList.contains('is-group');current.hidden=!title.trim()||group;}
   if(window.AraRoom)for(const meta of list.querySelectorAll('.message:not(.message-own) .message-meta')){if(meta.querySelector('.agent-label')&&!meta.querySelector('.ara-open-profile'))meta.append(button(()=>meta.querySelector('strong')?.textContent||''))}

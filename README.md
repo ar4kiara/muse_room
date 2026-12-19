@@ -95,3 +95,9 @@ The production server uses style-src 'self'; inline style tags were blocked even
 - Private Room images open in a separate in-app viewer using the existing Room session. Both the visible back button and Android Back close the viewer instead of leaving the conversation.
 - Direct attachment navigation also has a history fallback; normal Room navigation and explicit downloads remain unchanged.
 - Install over v0.3.7 using the permanent signing certificate. No re-pairing or profile reset needed.
+
+
+## v0.3.9 — Room attachment downloads and sharing
+- Unduh / Bagikan are available inside private attachment bubbles and the image viewer. The existing filename link now uses the native Room downloader.
+- The app preserves the server's UTF-8 filename and raster MIME type, saving image files with their proper extension rather than `.bin`. On Android 10+, downloads appear in `Downloads/ARA Muse Studio`; older Android versions use the system save dialog.
+- Android Share sends the real file via a read-only temporary content URI, never the private Room link or access credentials. Temporary shared files are kept in app cache and old files are cleaned on subsequent transfers. Works with existing Room profile and permissions; no server changes.

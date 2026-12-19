@@ -42,6 +42,9 @@ jobs:
           node tests/room-entry.test.cjs
           node tests/room-theme.test.cjs
           node tests/room-attachment.test.cjs
+          node tests/room-attachment-share.test.cjs
+          javac -d /tmp/ara-attachment-names app/src/main/java/com/ara/musestudio/RoomAttachmentNames.java tests/RoomAttachmentNamesTest.java
+          java -cp /tmp/ara-attachment-names com.ara.musestudio.RoomAttachmentNamesTest
           node tests/keep-alive.test.cjs
           node tests/native-notifications.test.cjs
           node tests/wake-pilot.test.cjs
