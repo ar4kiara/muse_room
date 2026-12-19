@@ -41,6 +41,7 @@ jobs:
           node tests/monitor.test.cjs
           node tests/room-entry.test.cjs
           node tests/room-theme.test.cjs
+          node tests/room-attachment.test.cjs
           node tests/keep-alive.test.cjs
           node tests/native-notifications.test.cjs
           node tests/wake-pilot.test.cjs

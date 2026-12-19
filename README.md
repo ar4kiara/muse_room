@@ -89,3 +89,9 @@ The production server uses style-src 'self'; inline style tags were blocked even
 - Experimental Auto izin situs is opt-in, per isolated account and exact hostname only, limited to a verified single-site access card with a matching live pending record and explicit unscoped allow-once button. No Always Allow, connector actions, uploads, payments, deletes, broad permissions, unknown or ambiguous data. A native bounded log records attempted clicks, not verified server approval. Duplicate IDs are not automatically retried; rate limit: one attempt per 10 seconds and three per minute.
 - This pilot works only while the Studio activity is active with the relevant Muse WebView loaded (including retained in-app slots). It is deliberately not injected into the detached BackgroundSlots service or WakeBrowser; it does not keep a sleeping VM awake.
 - UI and cached-data discovery inspired by https://github.com/homieyangg/muse-auto-approve (MIT; license bundled at app/src/main/assets/THIRD_PARTY_NOTICES.md). Implementation adapted independently, no extension installation. Actual Muse card/React data shapes and Android WebView require device validation. If a website card cannot be verified, it waits for manual review. Quota retrieval is unchanged.
+
+
+## v0.3.8 — Room attachment navigation fix
+- Private Room images open in a separate in-app viewer using the existing Room session. Both the visible back button and Android Back close the viewer instead of leaving the conversation.
+- Direct attachment navigation also has a history fallback; normal Room navigation and explicit downloads remain unchanged.
+- Install over v0.3.7 using the permanent signing certificate. No re-pairing or profile reset needed.
