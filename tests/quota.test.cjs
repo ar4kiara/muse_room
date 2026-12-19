@@ -18,3 +18,37 @@ const display=ui({id:'test',cookie:true,quota:{...q,syncedAt:123}});
 for(const field of ['Kuota Token','Paket gratis','Weekly','Additional · Permanen','0% used','1 M token','13 Des','Sync 08 Des']) assert.ok(display.includes(field),field);
 assert.ok(ui({id:'test',cookie:true}).includes('Menunggu sinkronisasi'));
 console.log('Quota parsing and full-card rendering checks passed.');
+
+async function runSession(key,fetch){
+  const result=[];
+  const window={__araQuotaOnly:true,__araAction:key,fetch,AraMuse:{postMessage:s=>result.push(JSON.parse(s))}};
+  vm.runInNewContext(observer,{window,location:{origin:'https://muse.ai',href:'https://muse.ai/'},URL,AbortSignal,performance:{getEntriesByType:()=>[]}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(result.length,1);
+  return result[0];
+}
+(async()=>{
+  const key='b'.repeat(40),calls=[];
+  const reply=body=>({ok:true,text:async()=>body});
+  function session(percent){return async(url,options)=>{
+    calls.push(url);
+    assert.equal(options.credentials,'same-origin');
+    assert.equal(options.redirect,'error');
+    if(options.method==='POST'){
+      assert.equal(options.headers['Next-Action'],key);
+      return reply('1:'+JSON.stringify({subscription:{usage:{percentUsed:percent}}}));
+    }
+    if(url==='/')return reply('<script src="https://other.invalid/_next/static/a.js"></script><script async src="/_next/static/app.js"></script>');
+    assert.equal(url,'https://muse.ai/_next/static/app.js');
+    return reply('"'+key+'", "fetchSubscriptionAction"');
+  }}
+  const first=await runSession('',session(0));
+  assert.equal(first.quota.weekly,0);
+  assert.equal(first.actionId,key);
+  assert.equal((await runSession(first.actionId,session(87))).quota.weekly,87);
+  assert.equal(calls.length,4);
+  assert.equal((await runSession(key,async()=>{throw Error('offline')})).status,'unavailable');
+  assert.equal((await runSession('',async()=>reply('<html>Login</html>'))).quota,undefined);
+  assert.ok(html.includes('data-action="syncAllQuotas"'));
+  console.log('Quota-only session fixtures passed');
+})().catch(e=>{console.error(e);process.exitCode=1});

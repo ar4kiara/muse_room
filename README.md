@@ -105,3 +105,7 @@ The production server uses style-src 'self'; inline style tags were blocked even
 
 ## v0.3.10 — Compact attachment actions
 - Replace visible download/share text buttons with consistent, accessible icon-only controls in Room bubbles and the image viewer. Native back icon closes the viewer. Download/share behavior and private session handling are unchanged.
+
+## v0.3.11 — Sinkronisasi kuota semua akun
+
+Saat AMS di latar depan, tab Akun menawarkan **Sinkron semua** dan pemeriksaan otomatis tiap lima menit. Sesi dengan cookie Muse diperiksa bergiliran dalam profil WebView masing-masing. Tidak membutuhkan Always Active. Jika sesi kedaluwarsa atau layanan gagal, kartu mempertahankan kuota dan waktu terakhir. Pemeriksaan berhenti saat aplikasi dijeda dan diulang saat kembali jika terputus. Tidak ada perubahan izin atau konfigurasi signing.

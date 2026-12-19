@@ -61,22 +61,45 @@
   }
   // Discover the named, read-only subscription action from this site's public client bundle.
   // No hardcoded action identifier, no other origin, no credentials exported to native code.
-  async function discoverAction(){
+  async function discoverAction(scripts=document.querySelectorAll('script[src]')){
     if(actionId)return actionId;
     if(!nativeFetch)return '';
-    const urls=new Set([...document.querySelectorAll('script[src]')].map(e=>e.src));
+    const urls=new Set([...scripts].map(e=>e.src));
     for(const p of performance.getEntriesByType('resource'))if(p.initiatorType==='script')urls.add(p.name);
     const deadline=Date.now()+20000;for(const raw of [...urls].slice(0,80)){if(Date.now()>deadline)break;
       let u;try{u=new URL(raw,location.href);}catch{continue;}
       if(u.origin!==location.origin||!u.pathname.startsWith('/_next/static/'))continue;
       try{
-        const r=await nativeFetch(u.href,{cache:'force-cache',credentials:'same-origin',signal:AbortSignal.timeout(5000)});
+        const r=await nativeFetch(u.href,{cache:'force-cache',redirect:'error',credentials:'same-origin',signal:AbortSignal.timeout(5000)});
         if(!r.ok)continue;const body=await r.text();
         const m=body.match(/["']([0-9a-f]{40,42})["'][^;\n]{0,180}["']fetchSubscriptionAction["']/);
         if(m){actionId=m[1];return actionId;}
       }catch{}
     }return '';
   }
+  // The native queue provides a blank same-origin document. Parse script URLs
+  // as text only. Never mount the remote dashboard or run its scripts here.
+  async function readSubscription(id){
+    const r=await nativeFetch('/',{method:'POST',mode:'same-origin',redirect:'error',credentials:'same-origin',cache:'no-store',
+      headers:{Accept:'text/x-component','Content-Type':'text/plain;charset=UTF-8','Next-Action':id},
+      body:JSON.stringify([{includeAgreement:false}]),signal:AbortSignal.timeout(15000)});
+    return r.ok?parseQuotaResponse(await r.text()):null;
+  }
+  async function quotaOnly(){
+    let id=window.__araAction||'',q=null;
+    try{
+      if(/^[0-9a-f]{40,42}$/.test(id))q=await readSubscription(id);
+      if(!q){
+        const page=await nativeFetch('/',{mode:'same-origin',redirect:'error',credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(7000)});
+        if(!page.ok)return;
+        const html=await page.text();
+        const scripts=Array.from(html.matchAll(/<script\b[^>]*?\ssrc=["']([^"']+)["']/gi),m=>({src:m[1].replace(/&amp;/g,'&')}));
+        const next=await discoverAction(scripts);
+        if(next&&next!==id){id=next;q=await readSubscription(id);}
+      }
+    }catch{}finally{emit(q?{quota:q,actionId:id}:{status:'unavailable'});}
+  }
+  if(window.__araQuotaOnly){quotaOnly();return;}
   async function refreshQuota(manual=false){
     if(quotaBusy){if(manual)emit({type:'quotaStatus',status:'busy'});return;}if(!manual&&Date.now()<nextAllowed)return;
     quotaBusy=true;quotaAttempt=Date.now();nextAllowed=quotaAttempt+60000;
