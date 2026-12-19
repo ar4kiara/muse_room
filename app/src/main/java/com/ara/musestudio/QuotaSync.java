@@ -15,7 +15,9 @@ final class QuotaSync {
     private final ArrayDeque<String> quotaQueue=new ArrayDeque<>();
     private WebView quotaView;
     private long quotaDue;
-    private int quotaTotal,quotaOK;
+    private int quotaTotal,quotaOK,quotaLogin,quotaPage;
+    private boolean manualRun;
+    private String currentError="timeout";
     private boolean quotaRunning;
     private String quotaSummary="",quotaAction="";
     private final Runnable quotaTimeout=()->finishQuota(null);
@@ -67,6 +69,15 @@ final class QuotaSync {
         data.put("quotaRunning",quotaRunning).put("quotaSummary",quotaSummary);
         for(int i=0;i<rows.length();i++){
             JSONObject a=rows.getJSONObject(i),x=info(profile(a));
+            for(String field:new String[]{"approval","decision"}){
+                String at=field+"ObservedAt";
+                if(x.optLong(at)>a.optLong(at)){
+                    a.put(at,x.optLong(at));
+                    if("approval".equals(field))a.put("approvals",x.optInt("approvals")).put("approvalScope",x.optString("approvalScope"));
+                    else a.put("decisionCount",x.optInt("decisionCount"));
+                }
+            }
+            a.put("syncing",quotaRunning&&currentId.equals(a.optString("id")));
             if(x.has("quota"))a.put("quota",x.getJSONObject("quota"));
             else if(a.has("quota"))a.getJSONObject("quota").put("source","legacy");
             a.put("history",x.optJSONArray("history")).put("failure",x.optString("failure")).put("attempt",x.optLong("attempt"));
@@ -84,7 +95,12 @@ final class QuotaSync {
             String status=result.optString("status");
             if(!batch&&q==null&&result.optLong("sessionAt")<=x.optLong("sessionAt"))return;
             boolean page=q!=null&&"page".equals(q.optString("source"));
-            boolean good=q!=null&&(batch||"server".equals(q.optString("source")));
+            boolean good=q!=null&&!page&&"server".equals(q.optString("source"));
+            if(batch){
+                long stamp=System.currentTimeMillis();
+                if(result.has("approvals"))x.put("approvals",result.optInt("approvals")).put("approvalScope",result.optString("approvalScope")).put("approvalObservedAt",stamp);
+                if(result.has("decisionCount"))x.put("decisionCount",result.optInt("decisionCount")).put("decisionObservedAt",stamp);
+            }
             long sessionAt=batch?now:result.optLong("sessionAt");
             if(sessionAt>x.optLong("sessionAt")&&(result.optBoolean("verified")||result.optBoolean("expired")||"401".equals(status))){
                 boolean expired=result.optBoolean("expired")||"401".equals(status);
@@ -111,7 +127,9 @@ final class QuotaSync {
                     if(level<x.optInt("alarm"))x.put("alarm",level);
                     if(prefs.getBoolean("quotaAlerts",false)&&level>x.optInt("alarm")&&alarm(row,left))x.put("alarm",level);
                 }
-            }else if(page&&!x.has("quota")&&!row.has("quota"))x.put("quota",q);
+            }else if(page&&(!x.has("quota")||!"server".equals(x.optJSONObject("quota").optString("source")))){
+                if(!x.has("quota")||!q.isNull("weekly")||x.getJSONObject("quota").isNull("weekly"))x.put("quota",q);
+            }
             store.edit().putString(key,x.toString()).apply();
         }catch(Exception ignored){}
     }
@@ -122,7 +140,12 @@ final class QuotaSync {
             case "429":return "Batas permintaan";
             case "network":return "Koneksi gagal";
             case "timeout":return "Waktu habis";
-            default:return "Kuota belum tersedia";
+            case "page":return "Terbaca dari halaman";
+            case "action":return "Pembaca kuota tidak ditemukan";
+            case "format":return "Format respons belum dikenali";
+            case "redirect":return "Halaman dialihkan";
+            case "renderer":return "WebView terhenti";
+            default:return s.matches("http[0-9]{3}")?"HTTP "+s.substring(4):"Pembaruan tertunda";
         }
     }
     private boolean alarm(JSONObject a,int left){
@@ -161,7 +184,7 @@ final class QuotaSync {
         }
         eligible.sort(Comparator.comparingLong(a->info(profile(a)).optLong("attempt")));
         for(JSONObject a:eligible)quotaQueue.add(a.optString("id"));
-        quotaTotal=quotaQueue.size();quotaOK=0;
+        quotaTotal=quotaQueue.size();quotaOK=quotaLogin=quotaPage=0;manualRun=manual;
         if(quotaTotal==0){
             if(listener!=null){quotaSummary="Belum ada sesi Muse";quotaDue=now+60000L;if(manual)changed();}
             return;
@@ -175,21 +198,30 @@ final class QuotaSync {
         String id=quotaQueue.poll();
         if(id==null){
             quotaRunning=false;
-            quotaSummary=quotaOK+"/"+quotaTotal+" sesi diperbarui";
+            int failed=quotaTotal-quotaOK-quotaPage-quotaLogin;
+            quotaSummary=quotaOK+" berhasil"+(quotaPage>0?" · "+quotaPage+" dari halaman":"")+(quotaLogin>0?" · "+quotaLogin+" login ulang":"")+(failed>0?" · "+failed+" gagal":"");
             changed();
             return;
         }
         if(find(id)==null||!hasCookies(id)){ui.post(quotaStep);return;}
         String profile=profileName(id);
         try{
-            currentId=id;currentProfile=profile;
+            currentId=id;currentProfile=profile;currentError="timeout";
+            quotaSummary="Memeriksa "+(quotaTotal-quotaQueue.size())+"/"+quotaTotal+" · "+find(id).optString("label");
+            if(manualRun)changed();
             WebView w=new WebView(context);
             quotaView=w;
             WebViewCompat.setProfile(w,profile);
             w.getSettings().setAllowFileAccess(false);
             w.getSettings().setAllowContentAccess(false);
             w.getSettings().setJavaScriptEnabled(true);
-            WebViewCompat.addWebMessageListener(w,"AraMuse",Collections.singleton(MUSE_ORIGIN),(v,msg,src,main,reply)->{
+            w.getSettings().setDomStorageEnabled(true);
+            w.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+            final String script="window.__araAction="+JSONObject.quote(quotaAction)+";"+observer;
+            if(WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)){
+                try{WebViewCompat.addDocumentStartJavaScript(w,script,Collections.singleton(MUSE_ORIGIN));}catch(RuntimeException ignored){}
+            }
+            WebViewCompat.addWebMessageListener(w,"AraQuota",Collections.singleton(MUSE_ORIGIN),(v,msg,src,main,reply)->{
                 if(!main||v!=quotaView||!MUSE_ORIGIN.equals(src.toString()))return;
                 String raw=msg.getData();
                 ui.post(()->{
@@ -201,9 +233,11 @@ final class QuotaSync {
                             String key=result.optString("actionId");
                             if(key.matches("[0-9a-f]{40,42}"))quotaAction=key;
                             JSONObject q=result.optJSONObject("quota");
-                            if(hasCookies(id)){
+                            if(hasCookies(id)||"401".equals(result.optString("status"))){
                                 accept(row,result,true);
-                                if(q!=null)quotaOK++;
+                                if("401".equals(result.optString("status")))quotaLogin++;
+                                else if(q!=null&&"server".equals(q.optString("source")))quotaOK++;
+                                else if(q!=null&&"page".equals(q.optString("source")))quotaPage++;
                                 currentId="";
                             }
                         }
@@ -212,17 +246,33 @@ final class QuotaSync {
                 });
             });
             w.setWebViewClient(new WebViewClient(){
-                @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return true;}
+                private boolean allowed(android.net.Uri u){
+                    return "https".equals(u.getScheme())&&"muse.ai".equals(u.getEncodedAuthority());
+                }
+                private void fail(WebView v,String error){
+                    ui.post(()->{if(v==quotaView){currentError=error;finishQuota(v);}});
+                }
+                @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
+                    if(allowed(r.getUrl()))return false;
+                    if(r.isForMainFrame())fail(v,"redirect");
+                    return true;
+                }
+                @Override public void onReceivedHttpError(WebView v,WebResourceRequest r,WebResourceResponse response){
+                    if(r.isForMainFrame())fail(v,"http"+response.getStatusCode());
+                }
+                @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError error){
+                    if(r.isForMainFrame())fail(v,"network");
+                }
                 @Override public void onPageFinished(WebView v,String url){
-                    if(v==quotaView)v.evaluateJavascript("window.__araQuotaOnly=true;window.__araSessionCheck=true;window.__araAction="+JSONObject.quote(quotaAction)+";"+observer,null);
+                    if(v==quotaView&&url!=null&&allowed(android.net.Uri.parse(url)))v.evaluateJavascript(script,null);
                 }
                 @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail){
-                    if(v==quotaView)finishQuota(v);
+                    if(v==quotaView){currentError="renderer";finishQuota(v);}
                     return true;
                 }
             });
             ui.postDelayed(quotaTimeout,45000);
-            w.loadDataWithBaseURL(MUSE_ORIGIN+"/","<!doctype html><html><head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; connect-src 'self'\"></head><body></body></html>","text/html","UTF-8",null);
+            w.onResume();w.loadUrl(MUSE_ORIGIN+"/");
         }catch(Exception ignored){finishQuota(null);}
     }
     private void finishQuota(WebView source){
@@ -233,7 +283,7 @@ final class QuotaSync {
         if(!currentId.isEmpty()&&quotaRunning){
             JSONObject row=find(currentId);
             if(row!=null&&profile(row).equals(currentProfile)){
-                try{accept(row,new JSONObject().put("status","timeout"),true);}catch(Exception ignored){}
+                try{accept(row,new JSONObject().put("status",currentError),true);}catch(Exception ignored){}
             }
         }
         currentId="";currentProfile="";

@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   if(location.origin!=='https://muse.ai'||window.__araObserverInstalled)return;
-  const bridge=window.AraMuse;if(!bridge)return;
+  const bridge=window.AraQuota||window.AraMuse;if(!bridge)return;
   window.__araObserverInstalled=true;
   const emit=(data)=>{try{bridge.postMessage(JSON.stringify(data))}catch{}};
   const txt=e=>(e?.innerText||'').trim();
@@ -12,8 +12,12 @@
   function visible(e){return e&&e.getClientRects().length>0}
   function normalizeQuota(sub){
     if(!sub||typeof sub!=='object')return null;
-    const u=sub.usage||{};
-    const weekly=clamp(u.percentUsed)??pct(sub.usageRowValueLabel);
+    const usage=sub.usage||{};
+    const u={percentUsed:usage.percentUsed??usage.percent_used,resetsAt:usage.resetsAt??usage.resets_at};
+    sub={...sub,usageRowValueLabel:sub.usageRowValueLabel??sub.usage_row_value_label,
+      topupTotal:sub.topupTotal??sub.topup_total,topupBalance:sub.topupBalance??sub.topup_balance,
+      topupRowValueLabel:sub.topupRowValueLabel??sub.topup_row_value_label,statusSubtitle:sub.statusSubtitle??sub.status_subtitle};
+    const weekly=clamp(u.percentUsed)??pct(sub.usageRowValueLabel)??(/^\s*\d{1,3}\s*%\s*$/.test(sub.usageRowValueLabel)?clamp(parseInt(sub.usageRowValueLabel,10)):null);
     let additional=pct(sub.topupRowValueLabel);
     if(additional===null&&typeof sub.topupTotal==='number'&&sub.topupTotal>0&&typeof sub.topupBalance==='number')additional=clamp(100*(1-sub.topupBalance/sub.topupTotal));
     const additionalText=clean(sub.topupRowValueLabel);
@@ -27,7 +31,7 @@
     for(const line of raw.split(/\r?\n/)){
       const json=line.trim().replace(/^[0-9a-f]+:/i,'');
       if(!json.startsWith('{'))continue;
-      try{const d=JSON.parse(json);const q=normalizeQuota(d.subscription||d.data?.subscription);if(q)return q;}catch{}
+      try{const d=JSON.parse(json);const q=normalizeQuota(d.subscription||d.data?.subscription||d.result?.subscription);if(q)return q;}catch{}
     }return null;
   }
   function quota(){
@@ -66,7 +70,7 @@
     if(!nativeFetch)return '';
     const urls=new Set([...scripts].map(e=>e.src));
     for(const p of performance.getEntriesByType('resource'))if(p.initiatorType==='script')urls.add(p.name);
-    const deadline=Date.now()+20000;for(const raw of [...urls].slice(0,80)){if(Date.now()>deadline)break;
+    const deadline=Date.now()+16000;for(const raw of [...urls].sort((a,b)=>Number(/page-|layout-/.test(b))-Number(/page-|layout-/.test(a)))){if(Date.now()>deadline)break;
       let u;try{u=new URL(raw,location.href);}catch{continue;}
       if(u.origin!==location.origin||!u.pathname.startsWith('/_next/static/'))continue;
       try{
@@ -77,37 +81,59 @@
       }catch{}
     }return '';
   }
-  // The native queue provides a blank same-origin document. Parse script URLs
-  // as text only. Never mount the remote dashboard or run its scripts here.
+  // Only the isolated batch view exposes AraQuota. Never dispatch review actions here.
+  let observed=null;
   async function readSubscription(id){
-    const r=await nativeFetch('/',{method:'POST',mode:'same-origin',redirect:'error',credentials:'same-origin',cache:'no-store',
-      headers:{Accept:'text/x-component','Content-Type':'text/plain;charset=UTF-8','Next-Action':id},
-      body:JSON.stringify([{includeAgreement:false}]),signal:AbortSignal.timeout(15000)});
-    if([401,403,429].includes(r.status))throw Error(String(r.status));
-    return r.ok?parseQuotaResponse(await r.text()):null;
+    let failure='format';
+    const path=location.pathname||'/';
+    for(const route of new Set([path,'/'])){
+      const r=await nativeFetch(route,{method:'POST',mode:'same-origin',redirect:'error',credentials:'same-origin',cache:'no-store',
+        headers:{Accept:'text/x-component','Content-Type':'text/plain;charset=UTF-8','Next-Action':id},
+        body:JSON.stringify([{includeAgreement:false}]),signal:AbortSignal.timeout(9000)});
+      if([401,403,429].includes(r.status))throw Error(String(r.status));
+      if(!r.ok){failure='http'+r.status;continue}
+      const q=parseQuotaResponse(await r.text());
+      if(q)return {q};
+    }
+    return {failure};
   }
   async function quotaOnly(){
-    let id=window.__araAction||'',q=null,status='unavailable',sessionInfo={};
-    if(window.__araSessionCheck){
-      try{
-        const r=await nativeFetch('/api/session?vm_state=live',{headers:{'x-app-id':'hatch-web'},credentials:'same-origin',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(6000)});
-        if([401,403,429].includes(r.status)){emit({status:String(r.status)});return;}
-        if(r.ok){const d=await r.json();if(d.vm_id||d.vmId||d.user?.id)sessionInfo={verified:true,vmState:clean(d.vm_state||'')};}
-      }catch{}
-    }
+    let id=window.__araAction||'',q=observed,status='action',sessionInfo={};
     try{
-      if(/^[0-9a-f]{40,42}$/.test(id))q=await readSubscription(id);
-      if(!q){
-        const page=await nativeFetch('/',{mode:'same-origin',redirect:'error',credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(7000)});
-        if(!page.ok){status=String(page.status);return;}
-        const html=await page.text();
-        const scripts=Array.from(html.matchAll(/<script\b[^>]*?\ssrc=["']([^"']+)["']/gi),m=>({src:m[1].replace(/&amp;/g,'&')}));
-        const next=await discoverAction(scripts);
-        if(next&&next!==id){id=next;q=await readSubscription(id);}
+      const r=await nativeFetch('/api/session?vm_state=live',{headers:{'x-app-id':'hatch-web'},credentials:'same-origin',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(6000)});
+      if([401,403,429].includes(r.status)){emit({status:String(r.status)});return;}
+      if(r.ok){const d=await r.json();if(d.vm_id||d.vmId||d.user?.id)sessionInfo={verified:true,vmState:clean(d.vm_state||'')};}
+    }catch{}
+    try{
+      q=observed;
+      if(!q&&/^[0-9a-f]{40,42}$/.test(id)){
+        const v=await readSubscription(id);q=v.q;status=v.failure;
       }
-    }catch(e){status=['401','403','429'].includes(e.message)?e.message:'network';}finally{emit({...sessionInfo,...(q?{quota:q,actionId:id}:{status})});}
+      if(!q&&!observed){
+        const next=await discoverAction();
+        if(next&&next!==id){
+          id=next;const v=await readSubscription(id);q=v.q;status=v.failure;
+        }
+      }
+    }catch(e){status=['401','403','429'].includes(e.message)?e.message:'network'}
+    if(['401','403','429'].includes(status)){emit({...sessionInfo,status});return}
+    q=q||observed;
+    let fallback=null;
+    if(!q)try{fallback=quota()}catch{}
+    const report={...sessionInfo};
+    try{
+      const pending=pendingApprovals(),cards=approvalCards();
+      const banner=[...document.querySelectorAll(BACKGROUND_CARD+" button")].some(b=>clickable(b)&&REVIEW.test(buttonLabel(b)));
+      if(pending!==null||cards.length||banner){
+        report.approvals=pending===null?Math.max(cards.length,banner?1:0):pending.length;
+        report.approvalScope=pending===null?'visible':'loaded';
+      }
+      report.decisionCount=decisionCards().length;
+    }catch{}
+    if(q)emit({...report,quota:{...q,source:'server'},actionId:id});
+    else if(fallback)emit({...report,quota:{...fallback,source:'page',observedAt:Date.now()},status:'page'});
+    else emit({...report,status:status||'format'});
   }
-  if(window.__araQuotaOnly){quotaOnly();return;}
   async function refreshQuota(manual=false){
     if(quotaBusy){if(manual)emit({type:'quotaStatus',status:'busy'});return;}if(!manual&&Date.now()<nextAllowed)return;
     quotaBusy=true;quotaAttempt=Date.now();nextAllowed=quotaAttempt+60000;
@@ -116,15 +142,14 @@
       const domFound=publishQuota(quota());
       const id=await discoverAction();
       if(!id||!nativeFetch){nextAllowed=Date.now()+30000;if(manual)emit({type:'quotaStatus',status:domFound?'page':'unavailable'});return;}
-      const r=await nativeFetch('/',{method:'POST',credentials:'same-origin',headers:{'Accept':'text/x-component','Content-Type':'text/plain;charset=UTF-8','Next-Action':id},body:JSON.stringify([{includeAgreement:false}]),signal:AbortSignal.timeout(15000)});
-      if(r.ok&&publishQuota(parseQuotaResponse(await r.text()),true)){if(manual)emit({type:'quotaStatus',status:'ok'});return;}
-      if(r.status===401||r.status===403){nextAllowed=Date.now()+120000;}
-      if(r.status===404||r.status===400)actionId='';
+      const result=await readSubscription(id);
+      if(result.q&&publishQuota(result.q,true)){if(manual)emit({type:'quotaStatus',status:'ok'});return;}
+      if(['http404','http400'].includes(result.failure))actionId='';
       if(manual)emit({type:'quotaStatus',status:domFound?'page':'unavailable'});
     }catch{if(manual)emit({type:'quotaStatus',status:'unavailable'});}
     finally{quotaBusy=false;}
   }
-  window.araRefreshQuota=refreshQuota;
+  if(!window.AraQuota)window.araRefreshQuota=refreshQuota;
   // Read only the current, already-loaded approval data. Inspired by
   // homieyangg/muse-auto-approve (MIT); see bundled THIRD_PARTY_NOTICES.md.
   const APPROVAL_CARD='[data-testid="hatch-inline-approval-card"]';
@@ -235,7 +260,7 @@
     const button=safeOneTimeButton(card,a);return button?{...m,button}:null;
   }
   const attempted=new Set();
-  window.araApproveTrusted=function(id,host,policy){
+  if(!window.AraQuota)window.araApproveTrusted=function(id,host,policy){
     if(location.origin!=='https://muse.ai'||attempted.has(id))return false;
     const candidates=approvalCards().map(c=>verifiedCandidate(c,pendingApprovals())).filter(Boolean);
     const matches=candidates.filter(x=>x.id===id&&x.host===host&&x.policy===policy);
@@ -280,7 +305,7 @@
     for(const c of cards){const s=txt(c).slice(0,5000);for(let i=0;i<s.length;i++){h=Math.imul(h^s.charCodeAt(i),16777619);}}
     return cards.length?(h>>>0).toString(16):'';
   }
-  window.araScanApprovals=()=>scan(true);
+  if(!window.AraQuota)window.araScanApprovals=()=>scan(true);
   function scan(force=false){
     const result={type:'snapshot',...session};
     const identity=document.querySelector('header [data-testid*="user"],[data-testid="hatch-status-panel-sliding-surface"] [data-testid*="identity"]');
@@ -305,6 +330,19 @@
     const ids=msgs.map(e=>e.getAttribute('data-message-id')||e.getAttribute('id')||txt(e).slice(0,90)).filter(Boolean);
     if(settled&&baseline&&ids.length>baseline.length&&baseline.every((v,i)=>ids[i]===v))emit({type:'message'});
     baseline=ids;
+  }
+  if(window.AraQuota){
+    if(nativeFetch)window.fetch=async function(...args){
+      const res=await nativeFetch(...args);
+      try{
+        if(res.ok&&new URL(res.url,location.href).origin===location.origin&&res.headers.get('content-type')?.includes('text/x-component'))
+          res.clone().text().then(raw=>{observed=parseQuotaResponse(raw)||observed}).catch(()=>{});
+      }catch{}
+      return res;
+    };
+    const begin=()=>setTimeout(quotaOnly,2200);
+    if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',begin,{once:true});else begin();
+    return;
   }
   // Observe only same-origin session and subscription responses. Do not capture tokens.
   const original=window.fetch;
