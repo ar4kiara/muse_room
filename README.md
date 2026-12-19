@@ -80,3 +80,12 @@ Replace competing dark and light injected CSS with a single scoped cream/teal th
 ## v0.2.9 — Fix Room theme under CSP
 
 The production server uses style-src 'self'; inline style tags were blocked even though JavaScript translation ran. Use a constructed CSSStyleSheet adopted by the embedded Room document, keeping server CSP unchanged. Verify the actual computed background color and surface a diagnostic if the theme fails. The method was independently reproduced in Chromium with the same style-src policy. Existing account data, Room credentials, server, application ID and signing remain unchanged. Android rendering still requires confirmation.
+
+
+## v0.3.7 — Approval center / trusted site pilot
+
+- Approval Center distinguishes the count from a fresh, unambiguous Muse pending-approval cache (which may include other chats/scheduled work) from a visible panel/card count. Missing/stale data stays unknown; no new API calls, credential extraction, or changes to Room/Wake.
+- Tinjau opens a marked background Review banner or the actual Approvals tab where discoverable, with bounded retries after navigation. Conversation choice cards remain manual and are limited to the visible conversation.
+- Experimental Auto izin situs is opt-in, per isolated account and exact hostname only, limited to a verified single-site access card with a matching live pending record and explicit unscoped allow-once button. No Always Allow, connector actions, uploads, payments, deletes, broad permissions, unknown or ambiguous data. A native bounded log records attempted clicks, not verified server approval. Duplicate IDs are not automatically retried; rate limit: one attempt per 10 seconds and three per minute.
+- This pilot works only while the Studio activity is active with the relevant Muse WebView loaded (including retained in-app slots). It is deliberately not injected into the detached BackgroundSlots service or WakeBrowser; it does not keep a sleeping VM awake.
+- UI and cached-data discovery inspired by https://github.com/homieyangg/muse-auto-approve (MIT; license bundled at app/src/main/assets/THIRD_PARTY_NOTICES.md). Implementation adapted independently, no extension installation. Actual Muse card/React data shapes and Android WebView require device validation. If a website card cannot be verified, it waits for manual review. Quota retrieval is unchanged.

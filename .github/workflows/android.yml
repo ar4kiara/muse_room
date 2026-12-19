@@ -46,6 +46,7 @@ jobs:
           node tests/wake-pilot.test.cjs
           node tests/pending-decision.test.cjs
           node tests/browser-polish.test.cjs
+          node tests/approval-center.test.cjs
       - name: Require permanent APK signing
         env:
           KEYSTORE_B64: ${{ secrets.ARA_KEYSTORE_BASE64 }}

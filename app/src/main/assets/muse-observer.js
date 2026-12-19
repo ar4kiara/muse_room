@@ -94,21 +94,139 @@
     finally{quotaBusy=false;}
   }
   window.araRefreshQuota=refreshQuota;
+  // Read only the current, already-loaded approval data. Inspired by
+  // homieyangg/muse-auto-approve (MIT); see bundled THIRD_PARTY_NOTICES.md.
+  const APPROVAL_CARD='[data-testid="hatch-inline-approval-card"]';
+  const BACKGROUND_CARD=APPROVAL_CARD+'[data-hatch-background-approval-surface="true"]';
+  const BUTTONS='button,[role="button"]';
+  const clickable=e=>visible(e)&&!e.disabled&&e.getAttribute('aria-disabled')!=='true';
+  const buttonLabel=e=>(txt(e)||e.getAttribute('aria-label')||'').replace(/\s+/g,' ').trim();
+  const APPROVAL_TAB=/^(?:approvals?|persetujuan|izin|核可工具|批准|承認(?:待ち)?)(?:\s*\(?\d+\)?)?$/i;
+  const REVIEW=/^(?:review|tinjau|periksa|核閱|檢閱|查看|確認)(?:\s*\(?\d+\)?)?$/i;
+  const DENY=/^(?:deny|reject|decline|don't allow|do not allow|tolak|jangan izinkan|拒絕|拒绝|不允許|不允许|許可しない)$/i;
+  const ONCE=/^(?:allow(?: once| this time)?|izinkan(?: sekali| kali ini)?|允許(?:一次|本次)?|允许(?:一次|本次)?|許可する|一度だけ許可する)$/i;
+  const isApproval=a=>a&&typeof a==='object'&&typeof a.approvalId==='string'&&/^[A-Za-z0-9_-]{1,160}$/.test(a.approvalId);
+  function fiberOf(e){if(!e)return null;const k=Object.keys(e).find(k=>k.startsWith('__reactFiber$'));return k?e[k]:null;}
+  function currentFiber(f){
+    const chain=[];for(let p=f;p&&chain.length<150;p=p.return)chain.push(p);
+    if(!chain.length||chain[chain.length-1].return)return null;
+    let root=chain.pop(),cur=root.stateNode?.current;
+    if(cur!==root&&cur!==root.alternate)return null;
+    let steps=0;while(chain.length){const next=chain.pop();let match=null;for(let c=cur.child;c&&++steps<20000;c=c.sibling){if(c===next||c===next.alternate){match=c;break;}}if(!match)return null;cur=match;}
+    return cur;
+  }
+  function approvalProps(f){
+    let p=f?.memoizedProps;
+    if(!p||typeof p!=='object')return [];
+    for(const v of Object.values(p)){if(isApproval(v))return [v];if(Array.isArray(v)&&v.length&&v.every(isApproval))return v;}
+    return [];
+  }
+  function nearestApprovals(e){
+    for(let f=currentFiber(fiberOf(e)),i=0;f&&i<14;f=f.return,i++){const a=approvalProps(f);if(a.length)return a;}
+    return [];
+  }
+  let queryClient=null,lastClientSearch=0;
+  function pendingApprovals(){
+    try{
+      if(!queryClient&&Date.now()-lastClientSearch>15000){
+        lastClientSearch=Date.now();let root=currentFiber(fiberOf(document.querySelector('[data-testid]')||document.body));
+        while(root?.return)root=root.return;
+        const stack=root?[root]:[];
+        for(let n=0;stack.length&&n<25000;n++){
+          const f=stack.pop(),v=f.memoizedProps?.value;
+          if(typeof v?.getQueryCache==='function'){queryClient=v;break;}
+          if(f.sibling)stack.push(f.sibling);if(f.child)stack.push(f.child);
+        }
+      }
+      const hits=queryClient?.getQueryCache().getAll().filter(q=>Array.isArray(q.state?.data?.pending)&&Array.isArray(q.state.data.recent))||[];
+      // Refuse ambiguous/stale shapes; never treat missing data as zero.
+      if(hits.length!==1)return null;
+      const q=hits[0],raw=q.state.data.pending;
+      if(q.state.status!=='success'||q.state.fetchStatus==='fetching'||raw.length>500||!raw.every(isApproval))return null;
+      if(!(q.state.dataUpdatedAt>0)||Date.now()-q.state.dataUpdatedAt>120000)return null;
+      const pending=raw.filter(a=>!a.decidedAtMs);
+      if(new Set(pending.map(a=>a.approvalId)).size!==pending.length)return null;
+      return pending;
+    }catch{queryClient=null;return null;}
+  }
   function approvalCards(){
-    const controls=[...document.querySelectorAll('button,[role="button"]')].filter(visible);
-    const allow=/^(allow(?: once| always)?|approve|approve once|accept|confirm|izinkan(?: sekali| selalu)?|setujui|konfirmasi)$/i;
-    const deny=/^(deny|reject|decline|cancel|don't allow|do not allow|tolak|batal|jangan izinkan)$/i;
-    const found=new Set();
-    for(const b of controls){
-      if(!allow.test(txt(b)))continue;
-      let card=b.parentElement;
-      for(let depth=0;card&&depth<5&&card!==document.body;depth++,card=card.parentElement){
-        const label=(card.getAttribute('data-testid')||'')+' '+(card.getAttribute('aria-label')||'')+' '+txt(card);
-        if(!/approval|permission|request access|requires? (?:your )?(?:approval|permission)|persetujuan|izin|otorisasi/i.test(label)||label.length>4500)continue;
-        if([...card.querySelectorAll('button,[role="button"]')].some(x=>visible(x)&&deny.test(txt(x)))){found.add(card);break;}
+    const marked=[...document.querySelectorAll(APPROVAL_CARD)].filter(c=>visible(c)&&c.getAttribute('data-hatch-background-approval-surface')!=='true');
+    const found=new Set(marked.filter(c=>[...c.querySelectorAll(BUTTONS)].some(b=>clickable(b)&&(DENY.test(buttonLabel(b))||b.getAttribute('data-hatch-approval-primary-action')==='true'))));
+    // Fallback for review/count only, never for automatic approval.
+    for(const b of [...document.querySelectorAll(BUTTONS)].filter(clickable)){
+      if(!ONCE.test(buttonLabel(b))||marked.some(c=>c.contains(b)))continue;
+      for(let c=b.parentElement,i=0;c&&c!==document.body&&i<5;c=c.parentElement,i++){
+        const label=(c.getAttribute('data-testid')||'')+' '+txt(c);
+        if(label.length>1500)break;
+        if(/approval|permission|website|request access|persetujuan|izin|otorisasi/i.test(label)&&[...c.querySelectorAll(BUTTONS)].some(x=>clickable(x)&&DENY.test(buttonLabel(x)))){found.add(c);break;}
       }
     }
     return [...found].filter(a=>![...found].some(b=>a!==b&&a.contains(b)));
+  }
+  // Exact, public DNS name only. No IP, wildcard, URL, port, path or subdomain matching.
+  const validHost=s=>typeof s==='string'&&s.length<=253&&/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(s)&&!/(?:^|\.)(?:local|internal|localhost|test|invalid|example|onion)$/.test(s);
+  const risk=/\b(?:upload|download|send|post|publish|edit|write|delete|remove|pay|payment|purchase|checkout|buy|order|transfer|credential|password|secret|token|login|sign in|share|submit|install|grant|permission change|all web access|all actions)\b|unggah|unduh|kirim|hapus|bayar|beli|kata sandi|kredensial|bagikan|semua akses/i;
+  function plainSite(a){
+    if(!isApproval(a)||a.decidedAtMs||!validHost(a.host)||typeof a.policySubject!=='string'||a.policySubject.length>160)return null;
+    // A policy or presentation that exposes actions, purchase, payment or uploads is never a website visit.
+    const policy=a.policySubject;
+    if(!/^(?:web|website|browser|network|egress|site|domain)(?:[._:-](?:access|open|visit|browse|site|domain|website|web|network)){1,4}$/i.test(policy))return null;
+    const p=a.serverPresentation;
+    if(!p||!Array.isArray(p.decisionOptions)||p.decisionOptions.length>8)return null;
+    if(Object.keys(a).some(k=>/purchase|payment|checkout/i.test(k)&&a[k]!=null&&a[k]!==false&&a[k]!=='')||
+       Object.keys(p).some(k=>/purchase|payment|checkout/i.test(k)&&p[k]!=null&&p[k]!==false&&p[k]!=='')||
+       risk.test(String(p.payloadType||'')+' '+String(a.payloadPreview||'')))return null;
+    return {id:a.approvalId,host:a.host,policy};
+  }
+  function safeOneTimeButton(card,a){
+    if(!card.matches(APPROVAL_CARD)||card.getAttribute('data-hatch-approval-surface')!=='chat'||card.getAttribute('data-hatch-background-approval-surface')==='true')return null;
+    const meta=plainSite(a);if(!meta)return null;
+    const t=txt(card),first=t.split(/\n/)[0]?.trim()||'';
+    if(t.length>900||risk.test(t)||!new RegExp('^(?:access|open|visit|browse|akses|buka|kunjungi)\\s+(?:https://)?'+meta.host.replace(/\./g,'\\.')+'/?\\s*[?？]?$', 'i').test(first))return null;
+    const bs=[...card.querySelectorAll(BUTTONS)].filter(clickable);
+    if(!bs.some(b=>DENY.test(buttonLabel(b))))return null;
+    const targets=bs.filter(b=>ONCE.test(buttonLabel(b))&&b.getAttribute('data-hatch-approval-primary-action')==='true');
+    if(targets.length!==1)return null;
+    const b=targets[0];let key='';
+    for(let f=currentFiber(fiberOf(b)),i=0;f&&i<24;f=f.return,i++){if(typeof f.key==='string'&&f.key.includes('-cta-')){key=f.key;break;}if(approvalProps(f).length)break;}
+    const m=key.match(/^(.+)-cta-(\d+)-allow_once$/);
+    const o=m&&m[1]===meta.id?a.serverPresentation.decisionOptions[Number(m[2])]:null;
+    if(!o||o.kind!=='allow_once'||o.label?.kind!=='allow_once'||(o.label?.scope!=null&&o.label.scope!==''))return null;
+    return b;
+  }
+  function verifiedCandidate(card,pending){
+    const local=nearestApprovals(card);
+    if(!pending||local.length!==1)return null;
+    const a=local[0],m=plainSite(a);if(!m)return null;
+    const other=pending.find(x=>x.approvalId===m.id),n=plainSite(other);
+    if(!n||n.host!==m.host||n.policy!==m.policy)return null;
+    if(JSON.stringify(a.serverPresentation.decisionOptions)!==JSON.stringify(other.serverPresentation.decisionOptions))return null;
+    const button=safeOneTimeButton(card,a);return button?{...m,button}:null;
+  }
+  const attempted=new Set();
+  window.araApproveTrusted=function(id,host,policy){
+    if(location.origin!=='https://muse.ai'||attempted.has(id))return false;
+    const candidates=approvalCards().map(c=>verifiedCandidate(c,pendingApprovals())).filter(Boolean);
+    const matches=candidates.filter(x=>x.id===id&&x.host===host&&x.policy===policy);
+    if(matches.length!==1||!clickable(matches[0].button))return false;
+    attempted.add(id);matches[0].button.click();return true;
+  };
+  let lastNavAt=0;
+  function approvalReview(){
+    const cards=approvalCards();const panel=document.querySelector('[data-testid="hatch-status-panel-sliding-surface"]');
+    const review=[...document.querySelectorAll(BACKGROUND_CARD+' button')].find(b=>clickable(b)&&REVIEW.test(buttonLabel(b)));
+    const tab=[...document.querySelectorAll('button[aria-pressed]')].find(b=>clickable(b)&&APPROVAL_TAB.test(b.getAttribute('aria-label')||buttonLabel(b)));
+    // Prefer the off-screen Review banner and the actual Approvals tab.
+    if(review){if(Date.now()-lastNavAt>1800){lastNavAt=Date.now();review.click();}return false;}
+    if(tab&&tab.getAttribute('aria-pressed')!=='true'){if(Date.now()-lastNavAt>1800){lastNavAt=Date.now();tab.click();}return false;}
+    if(tab&&tab.getAttribute('aria-pressed')==='true'){scan(true);return true;}
+    const pending=pendingApprovals();
+    const avatar=document.querySelector('[data-hatch-avatar-interaction="true"]');
+    if((!cards.length||(pending&&pending.length>cards.length))&&!visible(panel)&&!tab&&clickable(avatar)){
+      if(Date.now()-lastNavAt>1800){lastNavAt=Date.now();avatar.click();}return false;
+    }
+    if(cards.length){cards[0].scrollIntoView({block:'center'});scan(true);return true;}
+    return false;
   }
   // Visible, paired conversational choices. A pending delivery alone never qualifies.
   function decisionCards(){
@@ -143,7 +261,12 @@
       const heading=[...panel.querySelectorAll('h2,h3,h4,[role="heading"]')].find(e=>/scheduled tasks?|tugas terjadwal/i.test(txt(e)));
       if(heading){const section=heading.nextElementSibling;if(section)result.tasks=[...section.querySelectorAll('li,[role="listitem"],p')].map(e=>clean(txt(e))).filter(Boolean).slice(0,30);}
     }
-    const cards=approvalCards();if(cards.length)result.approvals=Math.max(result.approvals||0,cards.length);else if(!Object.prototype.hasOwnProperty.call(result,'approvals'))result.approvalUnknown=true;
+    const cards=approvalCards(),pending=pendingApprovals();
+    if(pending!==null){result.approvals=pending.length;result.approvalScope='loaded';let h=2166136261;for(const ch of pending.map(a=>a.approvalId).sort().join('|'))h=Math.imul(h^ch.charCodeAt(0),16777619);result.approvalKey=(h>>>0).toString(16);}
+    else if(cards.length){result.approvals=Math.max(result.approvals||0,cards.length);result.approvalScope='visible';}
+    else if(Object.prototype.hasOwnProperty.call(result,'approvals'))result.approvalScope='panel';
+    else result.approvalUnknown=true;
+    result.approvalCandidates=cards.map(c=>verifiedCandidate(c,pending)).filter(Boolean).slice(0,12).map(({id,host,policy})=>({id,host,policy}));
     const decisions=decisionCards();result.decisionCount=decisions.length;result.decisionKey=decisionKey(decisions);
     if(Date.now()-quotaAt>10000)publishQuota(quota());
     const key=JSON.stringify(result);if(Object.keys(result).length>1&&(force||key!==last)){last=key;emit(result);}
@@ -169,19 +292,14 @@
   const shortcuts={chat:'hatch-chat-switcher-trigger',search:'hatch-nav-search',settings:'hatch-dock-more',quota:'hatch-dock-more'};
   window.araMuseAction=function(action){
     if(action==='decision'){const cards=decisionCards();const card=cards[cards.length-1];if(card){card.scrollIntoView({block:'center'});scan(true);return true;}scan(true);return false;}
-    if(action==='approval'){
-      const card=approvalCards()[0];if(card){card.scrollIntoView({block:'center'});scan(true);return true;}
-      const candidates=[...document.querySelectorAll('button,[role="button"]')].filter(visible);
-      const b=candidates.find(e=>/^(approvals?|persetujuan)(\s*\(?\d+\)?)?$/i.test(txt(e))||/approval/i.test(e.getAttribute('aria-label')||''));
-      if(b){b.click();return true;}scan(true);return false;
-    }
+    if(action==='approval')return approvalReview();
     if(action==='quota'){refreshQuota(true);return true;}
     const e=document.querySelector('[data-testid="'+(shortcuts[action]||'none')+'"]');
     if(e&&visible(e)){e.click();setTimeout(()=>scan(true),800);return true;}
     if(action==='quota'){scan(true);return !!quota();}return false;
   };
   function schedule(){clearTimeout(timer);timer=setTimeout(scan,700)}
-  function start(){if(!document.documentElement)return;setInterval(()=>scan(true),40000);new MutationObserver(schedule).observe(document.documentElement,{childList:true,subtree:true,characterData:true});setTimeout(()=>{scan(true);settled=true;refreshQuota();},2200);setTimeout(()=>refreshQuota(),65000);}
+  function start(){if(!document.documentElement)return;setInterval(()=>scan(true),15000);new MutationObserver(schedule).observe(document.documentElement,{childList:true,subtree:true,characterData:true});setTimeout(()=>{scan(true);settled=true;refreshQuota();},2200);setTimeout(()=>refreshQuota(),65000);}
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshQuota();});
   window.addEventListener('focus',()=>refreshQuota());
