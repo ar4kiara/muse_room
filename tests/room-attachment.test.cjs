@@ -7,7 +7,7 @@ assert.match(j,/ROOM\.equals\(origin\(u\)\).*?getEncodedPath\(\)\.matches\("\/ap
 assert.match(routes,/req\.isForMainFrame\(\)&&v==room&&"room"\.equals\(screen\)&&isRoomAttachment\(u\)&&u\.getEncodedQuery\(\)==null\)\{openRoomAttachment\(u\);return true;\}return false;/);
 assert.match(viewer,/new Dialog\(/);assert.match(viewer,/createBase\("ara_room_v1"\)/);
 assert.match(viewer,/setJavaScriptEnabled\(false\)/);assert.match(viewer,/return !u\.equals\(req\.getUrl\(\)\)/);
-assert.match(viewer,/button\("‹ Kembali ke Room",dialog::dismiss\)/);
+assert.match(viewer,/attachmentIcon\(controls,"back","Kembali ke Room",dialog::dismiss\)/);
 assert.match(viewer,/dialog\.setCancelable\(true\)/);assert.match(viewer,/setOnDismissListener.*?destroyView\(preview\)/s);
 assert.match(viewer,/preview\.loadUrl\(u\.toString\(\)\)/);assert.doesNotMatch(viewer,/room\.(loadUrl|reload|goBack|destroy)\(|attach\(preview\)/);
 assert.match(back,/roomAttachmentDialog!=null\)\{closeRoomAttachment\(\);return;\}/);

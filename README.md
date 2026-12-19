@@ -101,3 +101,7 @@ The production server uses style-src 'self'; inline style tags were blocked even
 - Unduh / Bagikan are available inside private attachment bubbles and the image viewer. The existing filename link now uses the native Room downloader.
 - The app preserves the server's UTF-8 filename and raster MIME type, saving image files with their proper extension rather than `.bin`. On Android 10+, downloads appear in `Downloads/ARA Muse Studio`; older Android versions use the system save dialog.
 - Android Share sends the real file via a read-only temporary content URI, never the private Room link or access credentials. Temporary shared files are kept in app cache and old files are cleaned on subsequent transfers. Works with existing Room profile and permissions; no server changes.
+
+
+## v0.3.10 — Compact attachment actions
+- Replace visible download/share text buttons with consistent, accessible icon-only controls in Room bubbles and the image viewer. Native back icon closes the viewer. Download/share behavior and private session handling are unchanged.

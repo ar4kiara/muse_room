@@ -125,8 +125,11 @@ html.ara-room .setup-help p{color:#14493f!important;font-size:11px!important}
 html.ara-room .text-button,html.ara-room .nav-item,html.ara-room .brand,html.ara-room .instance,html.ara-room .eyebrow{color:#1f5e52!important}
 html.ara-room .nav-item.active{background:#e6f4ef!important}
 html.ara-room .ara-open-profile{background:#e6f4ef!important;border:1px solid #bfe3d8!important;color:#1f5e52!important;font-size:9px!important;border-radius:8px!important;padding:3px 6px!important;min-height:25px!important;white-space:nowrap!important;cursor:pointer!important}
-html.ara-room .ara-attachment-actions{display:flex!important;flex-wrap:wrap!important;gap:6px!important;margin:6px 0 1px!important}
-html.ara-room .ara-attachment-actions button{padding:6px 9px!important;min-height:32px!important;border-radius:9px!important;border:1px solid #bfe3d8!important;background:#e6f4ef!important;color:#1f5e52!important;font-size:12px!important;font-weight:650!important;cursor:pointer!important}
+html.ara-room .ara-attachment-actions{display:flex!important;justify-content:flex-end!important;align-items:center!important;gap:4px!important;margin:2px 0 0!important}
+html.ara-room .ara-attachment-actions button{display:inline-grid!important;place-items:center!important;flex:0 0 42px!important;width:42px!important;height:42px!important;min-width:42px!important;min-height:42px!important;padding:0!important;border:0!important;border-radius:12px!important;background:transparent!important;color:#1f5e52!important;cursor:pointer!important}
+html.ara-room .ara-attachment-actions button:hover,html.ara-room .ara-attachment-actions button:active{background:#d5eee4!important}
+html.ara-room .ara-attachment-actions button:focus-visible{outline:2px solid #2a7566!important;outline-offset:1px!important}
+html.ara-room .ara-attachment-actions svg{display:block!important;width:20px!important;height:20px!important;pointer-events:none!important}
 html.ara-room .private-attachment .artifact-link{overflow-wrap:anywhere!important}
 html.ara-room #ara-pending{display:flex;align-items:center;gap:6px;background:#faf4df;color:#5e5a4d;padding:4px 10px;font-size:10px}
 html.ara-room .ara-dots{display:inline-flex;gap:3px}html.ara-room .ara-dots i{width:5px;height:5px;border-radius:50%;background:#2a7566;animation:araBounce 1.2s infinite}
@@ -172,6 +175,14 @@ html.ara-room .ara-dots i:nth-child(2){animation-delay:.15s}html.ara-room .ara-d
 
  // Room emits canonical artifact links; use only authenticated same-origin private attachments.
  function attachmentUrl(link){try{const u=new URL(link.href);if(u.origin!==location.origin||!/^\/api\/v1\/attachments\/att_[0-9a-f]{32}$/.test(u.pathname))return '';return u.origin+u.pathname}catch{return ''}}
+ function attachmentIcon(action){
+   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+   for(const [k,v] of Object.entries({viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':'1.9','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true',focusable:'false'}))svg.setAttribute(k,v);
+   const add=(tag,attrs)=>{const el=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v);svg.append(el)};
+   if(action==='attachmentDownload'){add('path',{d:'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4'});}
+   else{add('path',{d:'m8.5 10.7 7-3.4m-7 6 7 3.4'});for(const [cx,cy] of [[6,12],[18,6],[18,18]])add('circle',{cx:String(cx),cy:String(cy),r:'2.7'});}
+   return svg;
+ }
  function attachmentControls(list){
    if(!window.AraRoom)return;
    for(const bubble of list.querySelectorAll('.bubble.private-attachment')){
@@ -180,12 +191,12 @@ html.ara-room .ara-dots i:nth-child(2){animation-delay:.15s}html.ara-room .ara-d
      if(!actions){
        const send=(action,e)=>{if(!e.isTrusted)return;e.preventDefault();e.stopPropagation();window.AraRoom.postMessage(JSON.stringify({action,url}))};
        actions=document.createElement('div');actions.className='ara-attachment-actions';
-       for(const action of ['attachmentDownload','attachmentShare']){const btn=document.createElement('button');btn.type='button';btn.addEventListener('click',e=>send(action,e));actions.append(btn);}
+       for(const action of ['attachmentDownload','attachmentShare']){const btn=document.createElement('button');btn.type='button';btn.append(attachmentIcon(action));btn.addEventListener('click',e=>send(action,e));actions.append(btn);}
        link.addEventListener('click',e=>send('attachmentDownload',e));
        bubble.append(actions);
      }
      const labels=language==='id'?['Unduh','Bagikan']:['Download','Share'];
-     for(let i=0;i<2;i++)if(actions.children[i].textContent!==labels[i])actions.children[i].textContent=labels[i];
+     for(let i=0;i<2;i++){const btn=actions.children[i];for(const attr of ['aria-label','title'])if(btn.getAttribute(attr)!==labels[i])btn.setAttribute(attr,labels[i]);}
    }
  }
  let queued=false;

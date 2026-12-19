@@ -146,11 +146,11 @@ public class MainActivity extends Activity {
         });
         LinearLayout layout=new LinearLayout(this);layout.setOrientation(LinearLayout.VERTICAL);layout.setBackgroundColor(BG);
         LinearLayout controls=new LinearLayout(this);controls.setGravity(Gravity.CENTER_VERTICAL);controls.setPadding(dp(8),0,dp(8),0);
-        TextView back=button("‹ Kembali ke Room",dialog::dismiss);back.setTextSize(15);back.setContentDescription("Kembali ke percakapan Room");
-        controls.addView(back,new LinearLayout.LayoutParams(0,-1,1));
-        TextView download=button("Unduh",()->roomAttachmentAction(u,false));download.setTextSize(14);
-        TextView share=button("Bagikan",()->roomAttachmentAction(u,true));share.setTextSize(14);
-        controls.addView(download,new LinearLayout.LayoutParams(-2,-1));controls.addView(share,new LinearLayout.LayoutParams(-2,-1));
+        attachmentIcon(controls,"back","Kembali ke Room",dialog::dismiss);
+        TextView title=new TextView(this);title.setText("Lampiran");title.setTextColor(FG);title.setTextSize(15);title.setGravity(Gravity.CENTER_VERTICAL);title.setSingleLine(true);
+        controls.addView(title,new LinearLayout.LayoutParams(0,-1,1));
+        attachmentIcon(controls,"download","Unduh",()->roomAttachmentAction(u,false));
+        attachmentIcon(controls,"share","Bagikan",()->roomAttachmentAction(u,true));
         layout.addView(controls,new LinearLayout.LayoutParams(-1,dp(48)));
         layout.addView(preview,new LinearLayout.LayoutParams(-1,0,1));
         dialog.setContentView(layout);dialog.setCancelable(true);dialog.setCanceledOnTouchOutside(false);
@@ -159,7 +159,7 @@ public class MainActivity extends Activity {
         try{dialog.show();if(dialog.getWindow()!=null)dialog.getWindow().setLayout(-1,-1);preview.loadUrl(u.toString());}
         catch(Exception e){if(dialog.isShowing())dialog.dismiss();else{roomAttachmentDialog=null;destroyView(preview);}notifyUser("Lampiran tidak dapat dibuka.");}
     }
-    private void roomHeader(String url){boolean attachment=roomAttachmentPage(url);header(attachment?"Lampiran":"ARA Obrolan",attachment?"‹ Room":"‹ Akun",this::backFromRoom,!attachment);if(attachment){Uri u=Uri.parse(url);bar.addView(button("Unduh",()->roomAttachmentAction(u,false)),new LinearLayout.LayoutParams(-2,-1));bar.addView(button("Bagikan",()->roomAttachmentAction(u,true)),new LinearLayout.LayoutParams(-2,-1));}}
+    private void roomHeader(String url){boolean attachment=roomAttachmentPage(url);header(attachment?"Lampiran":"ARA Obrolan",attachment?"‹ Room":"‹ Akun",this::backFromRoom,!attachment);if(attachment){Uri u=Uri.parse(url);attachmentIcon(bar,"download","Unduh",()->roomAttachmentAction(u,false));attachmentIcon(bar,"share","Bagikan",()->roomAttachmentAction(u,true));}}
     private void backFromRoom(){
         if(roomAttachmentDialog!=null){closeRoomAttachment();return;}
         // Fallback for WebView versions that navigate a target=_blank into the main document.
@@ -464,6 +464,8 @@ public class MainActivity extends Activity {
             case "switch":path(c,3,8,20,8,15,3);path(c,21,16,4,16,9,21);break;
             case "quota":path(c,3,18,3,6);line(c,3,18,21,18);path(c,6,14,11,9,15,12,21,5);break;
             case "reload":c.drawArc(4,4,20,20,-30,300,false,paint);path(c,20,3,20,9,14,9);break;
+            case "download":line(c,12,3,12,15);path(c,7,10,12,15,17,10);path(c,4,16,4,20,20,20,20,16);break;
+            case "share":line(c,8.5f,10.7f,15.5f,7.3f);line(c,8.5f,13.3f,15.5f,16.7f);c.drawCircle(6,12,2.7f,paint);c.drawCircle(18,6,2.7f,paint);c.drawCircle(18,18,2.7f,paint);break;
             case "close":line(c,6,6,18,18);line(c,18,6,6,18);break;
             case "chat":path(c,4,4,20,4,20,16,9,16,4,21,4,4);break;
             case "search":c.drawCircle(10,10,6,paint);line(c,14.5f,14.5f,20,20);break;
@@ -471,6 +473,12 @@ public class MainActivity extends Activity {
     }
     private TextView dockLabel(String text,int color,int sp){TextView v=new TextView(this);v.setText(text);v.setTextColor(color);v.setTextSize(sp);v.setSingleLine(true);v.setEllipsize(android.text.TextUtils.TruncateAt.END);v.setGravity(Gravity.CENTER_VERTICAL);return v;}
     private View accentDot(int color,int size){View dot=new View(this);dot.setBackground(round(color,size,0));dot.setLayoutParams(new LinearLayout.LayoutParams(dp(size),dp(size)));return dot;}
+    private void attachmentIcon(LinearLayout row,String kind,String description,Runnable action){
+        DockIcon icon=new DockIcon(kind,ACCENT,22,description,action);
+        icon.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x3570e2bc),null,round(0xffffffff,12,0)));
+        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        row.addView(icon,new LinearLayout.LayoutParams(dp(44),-1));
+    }
     private void dockAction(LinearLayout row,String kind,int tint,String desc,Runnable action){DockIcon icon=new DockIcon(kind,tint,19,desc,action);row.addView(icon,new LinearLayout.LayoutParams(dp(33),dp(34)));}
     private void dockChip(LinearLayout row,String kind,String label,String desc,Runnable action){LinearLayout chip=new LinearLayout(this);chip.setGravity(Gravity.CENTER);chip.setBackground(round(0xfff6b531,11,0));chip.setContentDescription(desc);chip.setOnClickListener(v->action.run());chip.setFocusable(true);DockIcon icon=new DockIcon(kind,0xff1b1b1f,15,desc,null);icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);chip.addView(icon,new LinearLayout.LayoutParams(dp(20),dp(30)));TextView t=dockLabel(label,0xff1b1b1f,10);t.setTypeface(null,android.graphics.Typeface.BOLD);chip.addView(t);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(30),1);lp.setMargins(dp(2),0,dp(2),0);row.addView(chip,lp);}
     private void showFloating(){if(muse==null||!"muse".equals(screen)||popups.containsKey(muse))return;if(floating!=null)host.removeView(floating);floating=new LinearLayout(this);floating.setOrientation(LinearLayout.VERTICAL);floating.setPadding(dp(5),dp(3),dp(5),dp(3));floating.setBackground(round(0xf51b1b1f,expanded?20:24,0xff465047));floating.setElevation(dp(6));
