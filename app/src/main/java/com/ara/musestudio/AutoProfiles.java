@@ -21,7 +21,9 @@ final class AutoProfiles {
     }
     static void enable(Context c,JSONObject a){
         String id=a.optString("id");
-        settings(c).edit().putString("autoRun_"+id,UUID.randomUUID().toString())
+        String token=UUID.randomUUID().toString();
+        c.getSharedPreferences("wake_pilot",0).edit().putLong("since_"+token,System.currentTimeMillis()).apply();
+        settings(c).edit().putString("autoRun_"+id,token)
             .putString("autoAgent_"+id,a.optString("agentId")).putString("autoProfile_"+id,QuotaSync.profile(a)).apply();
     }
     static void remove(Context c,String id){
@@ -33,7 +35,7 @@ final class AutoProfiles {
         if(!run.isEmpty()){
             c.getSystemService(NotificationManager.class).cancel("pending-"+run,185);
             c.getSharedPreferences("pending_monitor",0).edit().remove("snapshot_"+run).apply();
-            c.getSharedPreferences("wake_pilot",0).edit().remove("live_"+run).remove("status_"+run).remove("cursor_"+run).remove("browser_denied_"+run).apply();
+            c.getSharedPreferences("wake_pilot",0).edit().remove("since_"+run).remove("live_"+run).remove("status_"+run).remove("cursor_"+run).remove("browser_denied_"+run).apply();
         }
     }
     static void decorate(Context c,JSONObject data,JSONArray rows)throws JSONException{
@@ -50,3 +52,4 @@ final class AutoProfiles {
         data.put("autoCount",n);
     }
 }
+

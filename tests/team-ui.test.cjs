@@ -1,0 +1,25 @@
+const fs=require('fs'),vm=require('vm'),html=fs.readFileSync('app/src/main/assets/dashboard.html','utf8'),js=html.split('<script>')[1].split('</script>')[0],els={},messages=[];
+const element=k=>els[k]??={classList:{add(){}},style:{},innerHTML:'',querySelectorAll:()=>[],addEventListener(){}};
+const doc={querySelector:element,getElementById:k=>element('#'+k),addEventListener:(k,fn)=>doc[k]=fn,querySelectorAll:()=>[]};
+const s={document:doc,location:{origin:'https://appassets.androidplatform.net'},window:{AraNative:{postMessage:x=>messages.push(JSON.parse(x))}}};vm.runInNewContext(js,s);
+let d={isolated:true,bridge:true,accounts:[{id:'abc',label:'Akun A',cookie:true,agent:'raeye',quota:{weekly:0,syncedAt:1},vmState:'READY',warm:true},{id:'b',label:'Bunga',expired:true,cookie:true},{id:'c',label:'Akun baru'}],telemetry:{probe:'HTTP 500'},wakePilotId:'abc',wakePilotStatus:'Siap',roomNotifications:true,keepEnabled:true,keepService:true};
+const raw=k=>element('#'+k).innerHTML,txt=k=>raw(k).replace(/<[^>]*>/g,' ').replace(/\s+/g,' ');
+const assert=require('node:assert/strict'),db=new Map(),P=require('../app/src/main/assets/team.js');
+const agents=P.roles.map(([name],i)=>({id:'agt_'+i,name,kind:'agent',active:1})),thread={members:[...agents,{id:'owner'}],id:'thr_group'};
+Object.assign(s,{crypto:require('node:crypto').webcrypto,setInterval:f=>s.poll=f,setTimeout,clearTimeout,localStorage:{getItem:k=>db.get(k),setItem:(k,v)=>db.set(k,v)}});
+const mainClick=doc.click;
+vm.runInNewContext(fs.readFileSync('app/src/main/assets/team.js','utf8'),s);
+d.accounts=agents.map((a,i)=>({id:'profile'+i,label:a.name,cookie:true}));s.window.renderNative({...d,tab:'team'});
+let click=k=>doc.click({target:{closest:()=>({dataset:{team:k}})}}),reply=r=>s.window.teamReply(messages.at(-1).rid,'',r),wait=()=>new Promise(r=>setImmediate(r));
+(async()=>{
+ click('check');reply({owner:'owner',items:agents});await wait();assert.match(txt('content'),/rapatrol/);
+ click('wake');click('ok');await wait();assert.equal(messages.at(-1).links.length,9);
+ click('group');click('ok');reply({items:[]});await wait();assert.equal(messages.at(-1).members.length,9);reply({thread});await wait();
+ click('new');for(const [id,value] of [['teamTitle','<b>'],['teamBrief','Contoh']])doc.input({target:{id,value}});
+ click('start');click('ok');reply({thread});await wait();reply({thread,items:[]});await wait();
+ assert.equal(messages.at(-1).agent,'agt_0');reply({message:{id:'msg_1',thread_id:thread.id,seq:1}});await wait();
+ assert.match(raw('content'),/&lt;b&gt;/);assert.match(txt('content'),/Menunggu jawaban/);assert.equal(JSON.parse(db.get('ams.project.6owner')).projects[0].tasks.length,10);
+ mainClick({target:{closest:k=>k==='[data-action]'?{dataset:{action:'approvalBatch'},closest:()=>null}:null}});
+ assert.equal(messages.at(-1).action,'approvalBatch');
+ console.log('PASS dashboard to Room bridge, mapping, group, first assignment, persistence, escaping, bulk domain control');
+})().catch(e=>{console.error(e);process.exit(1)});

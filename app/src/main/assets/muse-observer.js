@@ -181,7 +181,7 @@
     for(let f=currentFiber(fiberOf(e)),i=0;f&&i<14;f=f.return,i++){const a=approvalProps(f);if(a.length)return a;}
     return [];
   }
-  let queryClient=null,lastClientSearch=0;
+  let queryClient=null,lastClientSearch=0,pendingAt=0;
   function pendingApprovals(){
     try{
       if(!queryClient&&Date.now()-lastClientSearch>15000){
@@ -200,7 +200,7 @@
       const q=hits[0],raw=q.state.data.pending;
       if(q.state.status!=='success'||q.state.fetchStatus==='fetching'||raw.length>500||!raw.every(isApproval))return null;
       if(!(q.state.dataUpdatedAt>0)||Date.now()-q.state.dataUpdatedAt>120000)return null;
-      const pending=raw.filter(a=>!a.decidedAtMs);
+      pendingAt=q.state.dataUpdatedAt;const pending=raw.filter(a=>!a.decidedAtMs);
       if(new Set(pending.map(a=>a.approvalId)).size!==pending.length)return null;
       return pending;
     }catch{queryClient=null;return null;}
@@ -318,7 +318,7 @@
       if(heading){const section=heading.nextElementSibling;if(section)result.tasks=[...section.querySelectorAll('li,[role="listitem"],p')].map(e=>clean(txt(e))).filter(Boolean).slice(0,30);}
     }
     const cards=approvalCards(),pending=pendingApprovals();
-    if(pending!==null){result.approvals=pending.length;result.approvalScope='loaded';let h=2166136261;for(const ch of pending.map(a=>a.approvalId).sort().join('|'))h=Math.imul(h^ch.charCodeAt(0),16777619);result.approvalKey=(h>>>0).toString(16);}
+    if(pending!==null){if(pending.length<=50){result.pendingIds=pending.map(a=>a.approvalId);result.pendingAt=pendingAt;}result.approvals=pending.length;result.approvalScope='loaded';let h=2166136261;for(const ch of pending.map(a=>a.approvalId).sort().join('|'))h=Math.imul(h^ch.charCodeAt(0),16777619);result.approvalKey=(h>>>0).toString(16);}
     else if(cards.length){result.approvals=Math.max(result.approvals||0,cards.length);result.approvalScope='visible';}
     else if(Object.prototype.hasOwnProperty.call(result,'approvals'))result.approvalScope='panel';
     else result.approvalUnknown=true;
@@ -373,3 +373,4 @@
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshQuota();});
   window.addEventListener('focus',()=>refreshQuota());
 })();
+

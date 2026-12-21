@@ -104,6 +104,7 @@ final class WakePilot {
                 if(!current(id,run))return;
                 try{pendingMonitor.observe(id,run,agent,ownerId,box);}catch(Exception ignored){}
                 String k="cursor_"+run;
+                if(!state.contains(k)&&created>0&&created>=state.getLong("since_"+run,Long.MAX_VALUE))state.edit().putLong(k,0).commit();
                 if(!state.contains(k)){
                     state.edit().putLong(k,seq).commit();
                     report("Siap · kirim pesan baru (baseline "+seq+")");return;
@@ -140,3 +141,4 @@ final class WakePilot {
     private void record(String run,long seq,String text){state.edit().putLong("cursor_"+run,seq).putString("status_"+run,text).commit();report(text);}
     void close(){closed=true;browser.close();worker.shutdownNow();}
 }
+
