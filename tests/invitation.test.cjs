@@ -19,3 +19,12 @@ location.origin='https://other.invalid';assert.equal(run('send'),'changed');asse
 const java=fs.readFileSync('app/src/main/java/com/ara/musestudio/TeamRoom.java','utf8');
 assert.match(java,/principal_id/);assert.match(java,/createAgent/);assert.doesNotMatch(java,/getString\("token"\)/);
 console.log('PASS invitation private target, draft, attachment, button ambiguity, single send and identity only');
+location.origin='https://muse.ai';location.href='https://muse.ai/chat/new';location.pathname='/chat/new';location.search='';location.hash='';
+document.hidden=true;document.querySelector=()=>null;
+document.querySelectorAll=q=>q.includes('chat_send_message')?[button]:[input];
+input.placeholder='Message';input.innerText='';button.innerText='';button.disabled=true;
+const bg=mode=>fn(mode,'abc',location.href,true);
+assert.equal(bg('check'),'ready');assert.equal(bg('fill'),'filled');
+assert.equal(bg('send'),'disabled');button.disabled=false;assert.equal(bg('send'),'clicked');
+location.pathname='/group/chat';assert.equal(bg('send'),'changed');assert.equal(clicks,2);
+console.log('PASS offscreen composer, chat route, icon-only send after disabled state, group rejection');
