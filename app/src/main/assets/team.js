@@ -236,7 +236,7 @@ window.TeamUI=(()=>{
  }
  function creator(){
   const team=agents();
-  return '<div class="card"><h2>Proyek baru</h2><p>'+team.map(a=>E(a.name)+' · '+E(a.role)).join('<br>')+'</p><input id="teamTitle" maxlength="46" placeholder="Nama proyek" value="'+E(title)+'"><textarea id="teamBrief" rows="6" maxlength="900" placeholder="Tujuan, hasil yang diharapkan dan batasan">'+E(brief)+'</textarea><p>Saat dimulai, AMS membuat grup baru, mengirim tugas atas nama Owner ke anggota terpilih, dan meneruskan hasil antar tahap. Semua anggota bisa membaca seluruh riwayat proyek. Jangan sertakan rahasia.</p>'+btn('start','Mulai & kirim tugas',true)+'</div>';
+  return '<div class="card"><h2>Proyek baru</h2><p>'+team.map(a=>E(a.name)+' · '+E(a.role)).join('<br>')+'</p><input id="teamTitle" maxlength="46" placeholder="Nama proyek" value="'+E(title)+'"><textarea id="teamBrief" rows="6" maxlength="900" placeholder="Tujuan, hasil yang diharapkan dan batasan">'+E(brief)+'</textarea><p>Saat dimulai, AMS membuat grup baru, mengirim tugas atas nama Owner ke anggota terpilih, dan meneruskan hasil antar tahap. Semua anggota bisa membaca seluruh riwayat proyek. Jangan sertakan rahasia.</p>'+btn('start','Mulai & kirim tugas',true)+btn('exportPlan','Salin rencana server')+'<p>Salin JSON untuk runner Node terpisah. Jangan mulai proyek yang sama di HP.</p>'+'</div>';
  }
  function board(){
   const p=current();
@@ -323,10 +323,18 @@ window.TeamUI=(()=>{
   }
   if(k==='off'){ask('Matikan Auto Wake semua profil?',()=>send({action:'wakeOff'}));return}
   if(k==='group'){ask('Gabungkan '+agents().map(a=>a.name).join(', ')+' ke grup tim?',join);return}
-  if(k==='start'){
+  if(k==='start'||k==='exportPlan'){
    const team=agents();
    const unverified=team.filter(a=>!ready(a.id));
    if(unverified.length){error='Belum terverifikasi: '+unverified.map(a=>a.name).join(', ')+'. Pasang penerima dan perbarui, atau hapus centang dulu.';draw();return}
+   if(k==='exportPlan'){
+    try{
+     const members=team.map(({id,name,role,stage})=>({id,name,role,stage}));
+     const plan=P.project(uid(),owner,title,brief,members);
+     send({action:'copyPlan',plan:JSON.stringify({id:plan.id,owner,title,brief,team:members})});
+    }catch(e){error=e.message;draw()}
+    return;
+   }
    ask((team.some(a=>!recent(a.id))?'Ada agent tanpa aktivitas dalam satu jam terakhir. ':'')+'Bagikan brief dan mulai tugas untuk '+team.map(a=>a.name).join(', ')+'?',async()=>{
     if(team.some(a=>!a.role.trim()))throw Error('Isi semua jabatan yang dipilih.');
     const p=P.project(uid(),owner,title,brief,team);projects.unshift(p);selected=p.id;save();opened.clear();title='';brief='';view='board';await sync();
@@ -376,6 +384,6 @@ window.TeamUI=(()=>{
    if(data.nativeProjects){refresh().then(()=>{if(!busy&&!confirm&&view==='board')draw()}).catch(e=>{error=e.message;draw()})}
    else run(sync)
   }},10000);
- return {draw};
+ return {draw,api};
 })();
 }

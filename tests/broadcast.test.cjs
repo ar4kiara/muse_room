@@ -1,0 +1,16 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const location={origin:'https://muse.ai',href:'https://muse.ai/',pathname:'/',search:'',hash:''};
+const el={closest:()=>null,getClientRects:()=>[1],getAttribute:()=>null};
+let clicks=0,messages=[{...el,id:'prior',innerText:'hello'}];
+const button={...el,click(){clicks++}};
+const root={querySelector:()=>null,querySelectorAll:()=>[]};
+const input={...el,tagName:'DIV',placeholder:'Message',innerText:'hello',closest:q=>q.startsWith('form')?root:null};
+const document={querySelector:()=>null,querySelectorAll:q=>q.includes('data-message-role')?messages:q.includes('chat_send_message')?[button]:[input]};
+const fn=vm.runInNewContext(fs.readFileSync('app/src/main/assets/invitation.js','utf8'),{location,document});
+const run=mode=>fn(mode,'hello',location.href,true);
+assert.equal(run('send'),'clicked');assert.equal(run('send'),'duplicate');assert.equal(clicks,1);
+input.innerText='';assert.equal(run('verify'),'unknown');
+messages.push({...el,id:'new',innerText:'hello more'});assert.equal(run('verify'),'unknown');
+messages[1].innerText='hello';assert.equal(run('verify'),'seen');
+location.pathname='/group';assert.equal(run('verify'),'changed');
+console.log('PASS broadcast dedup, cleared composer, prior messages and new matching message');

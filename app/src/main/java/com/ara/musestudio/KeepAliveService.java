@@ -52,7 +52,7 @@ public final class KeepAliveService extends Service {
         Intent stop=new Intent(this,MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra("stopKeepAlive",true);
         PendingIntent openPI=PendingIntent.getActivity(this,81,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stopPI=PendingIntent.getActivity(this,82,stop,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
-        Notification n=new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_menu_view).setContentTitle("ARA Muse Studio").setContentText(InvitationRunner.active(this)?"Memproses undangan Muse":ProjectRunner.any(this)?"Proyek aktif · Memeriksa jawaban Room":"Layanan notifikasi & sesi aktif").setContentIntent(openPI).setOngoing(true).addAction(android.R.drawable.ic_menu_close_clear_cancel,"Atur",openPI).build();
+        Notification n=new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_menu_view).setContentTitle("ARA Muse Studio").setContentText(Broadcast.active(this)?"Antrean broadcast Muse":InvitationRunner.active(this)?"Memproses undangan Muse":ProjectRunner.any(this)?"Proyek aktif · Memeriksa jawaban Room":"Layanan notifikasi & sesi aktif").setContentIntent(openPI).setOngoing(true).addAction(android.R.drawable.ic_menu_close_clear_cancel,"Atur",openPI).build();
         try{startForeground(821,n);running=true;}catch(RuntimeException e){running=false;stopSelf();return START_NOT_STICKY;}
         if(intent!=null&&RoomNotifier.ACTION_REPLY.equals(intent.getAction()))notifier.reply(intent);
         ui.removeCallbacks(tick);ui.post(tick);

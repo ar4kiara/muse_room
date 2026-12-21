@@ -13,11 +13,11 @@ import java.io.*;
 import java.util.concurrent.*;
 import java.nio.charset.StandardCharsets;
 
-/** Single writer on Android's main looper. Only public job metadata survives restarts. */
+/** Single writer on Android's main looper. Invitation prompts stay in memory. Broadcast text stays in private preferences. */
 final class InvitationRunner {
     private static final String MUSE="https://muse.ai", CHANNEL="invitation_results";
     private static SharedPreferences db(Context c){return c.getSharedPreferences("invite_queue",0);}
-    static boolean active(Context c){return db(c).getBoolean("active",false);}
+    static boolean active(Context c){return Broadcast.active(c)||db(c).getBoolean("active",false);}
     static JSONObject snapshot(Context c,String owner)throws JSONException{
         SharedPreferences d=db(c);
         return new JSONObject().put("active",active(c)).put("items",owner.equals(d.getString("owner",""))?new JSONArray(d.getString("items","[]")):new JSONArray());
@@ -42,7 +42,7 @@ final class InvitationRunner {
         String match="";
         for(int i=0;i<profiles.length();i++){
             JSONObject a=profiles.getJSONObject(i);
-            if(!row.getString("id").equals(a.optString("agentId")))continue;
+            if(row.has("id")?!row.getString("id").equals(a.optString("agentId")):!row.getString("profile").equals(a.optString("id")))continue;
             if(!match.isEmpty()||!row.getString("profile").equals(a.optString("id")))return "";
             match=QuotaSync.profile(a);
         }
@@ -51,13 +51,14 @@ final class InvitationRunner {
     private final KeepAliveService app;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
-    private boolean busy,closed;
+    private boolean busy,closed,cast;
+    private SharedPreferences state(){return cast?Broadcast.prefs(app):db(app);}
     private long next;
     private JSONArray rows;
     private String owner,script;
     private Attempt attempt;
     InvitationRunner(KeepAliveService c){app=c;}
-    private boolean save(){return db(app).edit().putString("items",rows.toString()).commit();}
+    private boolean save(){return state().edit().putString("items",rows.toString()).commit();}
     private static void mark(JSONObject r,String state,String why){
         try{r.put("status",state).put("reason",why);}catch(JSONException ignored){}
     }
@@ -65,12 +66,18 @@ final class InvitationRunner {
         if(closed||busy||!active(app)||SystemClock.elapsedRealtime()<next)return;
         busy=true;
         try{
-            owner=db(app).getString("owner","");
-            rows=snapshot(app,owner).getJSONArray("items");
+            cast=Broadcast.active(app);
+            SharedPreferences p=state();
+            boolean stop=cast&&p.getBoolean("stop",false);
+            if(cast&&!stop&&(p.getBoolean("paused",false)||p.getLong("due",0)>System.currentTimeMillis())){busy=false;return;}
+            owner=p.getString("owner","");
+            rows=new JSONArray(p.getString("items","[]"));
             for(int i=0;i<rows.length();i++){
                 JSONObject r=rows.getJSONObject(i);
                 if("sending".equals(r.optString("status")))mark(r,"failed","Proses terputus sebelum klik. Periksa draf.");
+                if(cast&&"pending".equals(r.optString("status")))mark(r,"timeout","Proses terputus setelah persiapan klik. Cek obrolan.");
                 if("queued".equals(r.optString("status"))){
+                    if(stop){mark(r,"cancelled","Dibatalkan");continue;}
                     attempt=new Attempt(r);attempt.start();return;
                 }
             }
@@ -78,17 +85,17 @@ final class InvitationRunner {
         }catch(Exception e){if(attempt!=null)attempt.end("failed","WebView tidak siap");else busy=false;}
     }
     private void verify(){
-        String session=WakePilot.cookies("ara_room_v1",TeamRoom.ROOM);
+        String session=cast?"":WakePilot.cookies("ara_room_v1",TeamRoom.ROOM);
         worker.execute(()->{
             JSONArray health=null;
             try{
-                JSONObject d=TeamRoom.call(session,new JSONObject().put("op","directory"));
-                if(owner.equals(d.optString("owner")))health=d.optJSONArray("health");
+                if(!cast){JSONObject d=TeamRoom.call(session,new JSONObject().put("op","directory"));
+                if(owner.equals(d.optString("owner")))health=d.optJSONArray("health");}
             }catch(Exception ignored){}
             final JSONArray evidence=health;
             ui.post(()->{
                 if(closed)return;
-                int success=0,failed=0,unknown=0,waiting=0;
+                int success=0,failed=0,unknown=0,waiting=0,cancelled=0;
                 for(int i=0;i<rows.length();i++){
                     JSONObject r=rows.optJSONObject(i);
                     if("pending".equals(r.optString("status"))){
@@ -106,18 +113,21 @@ final class InvitationRunner {
                         case "pending":waiting++;break;
                         case "success":success++;break;
                         case "failed":failed++;break;
+                        case "cancelled":cancelled++;break;
                         default:unknown++;
                     }
                 }
                 busy=false;
                 if(waiting>0){save();next=SystemClock.elapsedRealtime()+29000;ui.postDelayed(this::poll,30000);return;}
-                if(!db(app).edit().putBoolean("active",false).putString("items",rows.toString()).commit())return;
-                String body=success+" berhasil · "+failed+" gagal · "+unknown+" belum terverifikasi";
+                SharedPreferences.Editor done=state().edit().putBoolean("active",false).putString("items",rows.toString());
+                if(cast&&failed==0)done.remove("text");
+                if(!done.commit())return;
+                String body=success+(cast?" terlihat di chat · ":" berhasil · ")+failed+" gagal · "+unknown+" belum pasti"+(cancelled>0?" · "+cancelled+" batal":"");
                 NotificationManager mgr=app.getSystemService(NotificationManager.class);
-                mgr.createNotificationChannel(new NotificationChannel(CHANNEL,"Hasil undangan",NotificationManager.IMPORTANCE_HIGH));
-                Intent i=new Intent(app,MainActivity.class).putExtra("inviteReport",true).setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                PendingIntent pi=PendingIntent.getActivity(app,623,i,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
-                try{mgr.notify(623,new Notification.Builder(app,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("Undangan selesai").setContentText(body).setContentIntent(pi).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).build());}catch(SecurityException ignored){}
+                mgr.createNotificationChannel(new NotificationChannel(CHANNEL,"Hasil undangan dan broadcast",NotificationManager.IMPORTANCE_HIGH));
+                Intent i=new Intent(app,MainActivity.class).putExtra(cast?"castReport":"inviteReport",true).setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                PendingIntent pi=PendingIntent.getActivity(app,cast?700:623,i,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+                try{mgr.notify(cast?700:623,new Notification.Builder(app,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(cast?"Broadcast selesai":"Undangan selesai").setContentText(body).setContentIntent(pi).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).build());}catch(SecurityException ignored){}
                 if(!ProjectRunner.any(app))app.projectsIdle();
             });
         });
@@ -128,10 +138,13 @@ final class InvitationRunner {
         WebView web;
         String url;
         boolean armed=false;
+        final long started=SystemClock.elapsedRealtime();
         Attempt(JSONObject r){row=r;profile=r.optString("slot");}
         void start()throws Exception{
             mark(row,"sending","Memuat Muse");save();
             if(profile.isEmpty()||!profile.equals(slot(app,row))){end("failed","Pemetaan profil tidak cocok");return;}
+            android.net.ConnectivityManager cm=app.getSystemService(android.net.ConnectivityManager.class);
+            if(cm!=null&&cm.getActiveNetwork()==null){end("failed","Tidak ada jaringan aktif");return;}
             if(WakePilot.cookies(profile,MUSE).isEmpty()){end("failed","Login Muse diperlukan");return;}
             if(script==null)try(InputStream in=app.getAssets().open("invitation.js");ByteArrayOutputStream bytes=new ByteArrayOutputStream()){
                 byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1)bytes.write(buf,0,n);script=bytes.toString("UTF-8");
@@ -149,14 +162,18 @@ final class InvitationRunner {
         }
         void end(String status,String why){
             if(closed||attempt!=this)return;
-            attempt=null;busy=false;mark(row,armed?"pending":status,armed?"Menunggu konfirmasi Room":why);save();
+            attempt=null;busy=false;if(armed&&!cast)mark(row,"pending","Menunggu konfirmasi Room");
+            else if(armed&&!"success".equals(status))mark(row,"timeout","Klik belum terverifikasi. Cek chat sebelum mengulang.");
+            else mark(row,status,why);
+            try{row.put("ms",SystemClock.elapsedRealtime()-started);}catch(JSONException ignored){}
+            save();
             if(web!=null){WebView old=web;web=null;ui.post(old::destroy);}
             ui.postDelayed(InvitationRunner.this::poll,500);
         }
         boolean valid(){
             if(closed||attempt!=this)return false;
             try{if(profile.equals(slot(app,row))&&url.equals(web.getUrl()))return true;}catch(Exception ignored){}
-            end("failed","Sesi berpindah saat menyiapkan undangan");return false;
+            end("failed","Sesi berpindah saat menyiapkan pesan");return false;
         }
         String js(String op,String text){return script+"("+JSONObject.quote(op)+","+JSONObject.quote(text)+","+JSONObject.quote(url)+",true)";}
         void probe(int n){
@@ -176,16 +193,27 @@ final class InvitationRunner {
                     else end("failed","Kolom chat belum siap atau bukan halaman pribadi");
                     return;
                 }
-                String session=WakePilot.cookies("ara_room_v1",TeamRoom.ROOM);
+                String session=cast?"":WakePilot.cookies("ara_room_v1",TeamRoom.ROOM);
                 worker.execute(()->{
                     try{
-                        String prompt=TeamRoom.invite(session,owner,row.getString("id"));
+                        String prompt=cast?Broadcast.prefs(app).getString("text",""):TeamRoom.invite(session,owner,row.getString("id"));
                         ui.post(()->{if(valid())web.evaluateJavascript(js("fill",prompt),x->{
-                            if(!"\"filled\"".equals(x)){end("failed","Isian undangan tidak cocok. Periksa draf.");return;}
+                            if(!"\"filled\"".equals(x)){end("failed","Isian pesan tidak cocok. Periksa draf.");return;}
                             ui.postDelayed(()->send(prompt,0),800);
                         });});
                     }catch(Exception e){ui.post(()->end("failed","Pembuatan undangan gagal. Periksa login Owner."));}
                 });
+            });
+        }
+        void confirmChat(String prompt,int n){
+            if(closed||attempt!=this)return;
+            url=web.getUrl();
+            if(!valid())return;
+            web.evaluateJavascript(js("verify",prompt),x->{
+                if(closed||attempt!=this)return;
+                if("\"seen\"".equals(x))end("success","Pesan keluar terlihat di chat");
+                else if(n<7)ui.postDelayed(()->confirmChat(prompt,n+1),1800);
+                else end("timeout","");
             });
         }
         void send(String prompt,int n){
@@ -196,7 +224,7 @@ final class InvitationRunner {
             armed=true;
             web.evaluateJavascript(js("send",prompt),x->{
                 if(closed||attempt!=this)return;
-                if("\"clicked\"".equals(x)||x==null||"null".equals(x)){ui.postDelayed(()->end("pending",""),6500);return;}
+                if("\"clicked\"".equals(x)||x==null||"null".equals(x)){if(cast)ui.postDelayed(()->confirmChat(prompt,0),1800);else ui.postDelayed(()->end("pending",""),6500);return;}
                 armed=false;mark(row,"sending","Menunggu tombol Kirim");save();
                 if(n<12&&("\"disabled\"".equals(x)||"\"missing\"".equals(x))){
                     ui.postDelayed(()->send(prompt,n+1),750);return;
