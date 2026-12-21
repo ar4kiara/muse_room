@@ -35,6 +35,7 @@ public final class KeepAliveService extends Service {
     static void setActivityVisible(boolean visible){activityVisible=visible;if(instance!=null)instance.syncSlots();}
     static void rememberSlotUrl(String id,String url){slotUrls.put(id,url);}
     static long heartbeat(Context c,String id){return c.getSharedPreferences("background_slots",MODE_PRIVATE).getLong(id,0);}
+    void releaseSlot(String id){if(slots!=null)slots.remove(id);}
     private void syncSlots(){
         if(slots==null)return;
         android.content.SharedPreferences p=getSharedPreferences("MainActivity",MODE_PRIVATE);

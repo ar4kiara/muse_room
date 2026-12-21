@@ -39,3 +39,36 @@ assert.match(java,/approvalHosts","approvalLog"/);
 const html=fs.readFileSync(base+'assets/dashboard.html','utf8');
 assert.match(html,/Auto izin situs · Uji coba/);assert.match(html,/Klik dikirim; belum terverifikasi/);
 console.log('Loaded pending cache, strict site candidate, negative fixtures, dedup, and review wiring passed.');
+
+
+// Execute exactly the closure injected by the invitation service, without a native bridge.
+const inviteDoc={...ctx.document,querySelector:s=>s==='[data-testid]'?card:null};
+const invite={window:{},document:inviteDoc,location:{origin:'https://muse.ai',pathname:'/',hash:'',search:''},Date};
+vm.createContext(invite);
+function inspect(before,allow,h=host){
+ return vm.runInContext('(function(amsPairing){return '+src.trim()+'\n})('+JSON.stringify({host:h,before,allow,sent:now-500})+')',invite);
+}
+approval.host=host;approval.policySubject='web.access';
+query.state.dataUpdatedAt=Date.now();
+query.state.data.pending=[];
+assert.equal(inspect(true,false),'baseline');
+query.state.data.pending=[copy(approval)];
+const priorClicks=b.clicked;
+assert.equal(inspect(false,false),'permission');
+assert.equal(inspect(false,true,'different.org'),'permission');
+assert.equal(b.clicked,priorClicks);
+assert.equal(inspect(false,true),'allowed');
+assert.equal(b.clicked,priorClicks+1);
+assert.equal(inspect(false,true),'permission');
+assert.equal(b.clicked,priorClicks+1);
+delete inviteDoc.__amsPairAttempt;
+inspect(true,false);
+assert.equal(inspect(false,true),'permission');
+assert.equal(b.clicked,priorClicks+1);
+query.state.data.pending=[];
+const connect=el('Lanjut sambungkan'),later=el('Nanti'),box=el('Mau lanjut sambungkan atau nanti?');
+box.querySelectorAll=()=>[connect,later];connect.parentElement=box;later.parentElement=box;
+inviteDoc.querySelectorAll=s=>s.startsWith('button')?[connect,later]:[];
+assert.equal(inspect(false,true),'decision');
+assert(!connect.clicked&&!later.clicked);
+console.log('PASS pairing exact domain, opt-in, fresh ID only, manual decision');

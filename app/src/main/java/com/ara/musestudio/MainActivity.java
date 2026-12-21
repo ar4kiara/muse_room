@@ -547,6 +547,16 @@ case "siteAdd":domainSuggestion(j);break;
 case "testProject":ProjectRunner.test(this);break;
 case "projectAlerts":case "projectProgress":getPreferences(MODE_PRIVATE).edit().putBoolean(action,!"projectAlerts".equals(action)?!enabled(action):!ProjectRunner.enabled(this)).apply();renderHome();break;
 case "copyPlan":getSystemService(ClipboardManager.class).setPrimaryClip(android.content.ClipData.newPlainText("AMS",j.getString("plan")));notifyUser("Rencana disalin. Simpan sebagai plan.json di server.");break;
+case "pairPermission":{
+    if(getPreferences(MODE_PRIVATE).getBoolean("pairRoomOnce",false)){
+        getPreferences(MODE_PRIVATE).edit().putBoolean("pairRoomOnce",false).apply();renderHome();break;
+    }
+    new AlertDialog.Builder(this).setTitle("Izin satu kali saat undangan?")
+        .setMessage("Untuk semua profil, AMS boleh memilih Izinkan sekali pada satu permintaan akses baru ke "+Uri.parse(TeamRoom.ROOM).getHost()+" selama proses undangan otomatis. Tidak memilih Selalu atau menjawab pertanyaan lanjutan. Bisa dimatikan di Tim.")
+        .setNegativeButton("Batal",null).setPositiveButton("Aktifkan",(d,b)->{
+            getPreferences(MODE_PRIVATE).edit().putBoolean("pairRoomOnce",true).apply();renderHome();
+        }).show();break;
+}
 case "teamRoom":teamRequest(j);break;
 case "batchTeam":batchTeam(j);break;
 case "wakeOff":for(int i=0;i<accounts.length();i++)AutoProfiles.remove(this,accounts.getJSONObject(i).getString("id"));syncService();renderHome();break;
@@ -811,7 +821,7 @@ case "syncAllQuotas":startQuotas(true);break;case "syncQuota":if(a!=null){WebVie
     private void showQuotaSettings(JSONObject data,JSONArray rows)throws JSONException{
         QuotaSync.get(this).decorate(data,rows);
         data.put("quotaBackground",enabled("quotaBackground")).put("quotaAlerts",enabled("quotaAlerts"));
-        data.put("nativeProjects",true).put("projectFocus",projectFocus).put("projectAlerts",ProjectRunner.enabled(this)).put("projectProgress",enabled("projectProgress"));
+        data.put("pairRoomOnce",getPreferences(MODE_PRIVATE).getBoolean("pairRoomOnce",false));data.put("nativeProjects",true).put("projectFocus",projectFocus).put("projectAlerts",ProjectRunner.enabled(this)).put("projectProgress",enabled("projectProgress"));
         data.put("permission",getSystemService(NotificationManager.class).areNotificationsEnabled());
         data.put("batterySaver",getSystemService(PowerManager.class).isPowerSaveMode());
         AutoProfiles.decorate(this,data,rows);

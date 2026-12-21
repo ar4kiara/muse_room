@@ -14,7 +14,7 @@ final class TeamRoom {
         try{
             c.setInstanceFollowRedirects(false);c.setUseCaches(false);c.setConnectTimeout(10000);c.setReadTimeout(18000);
             c.setRequestProperty("Cookie",cookie);c.setRequestProperty("Origin",ROOM);
-            c.setRequestProperty("User-Agent","ARA-Muse-Studio/0.7.1 Android Room");
+            c.setRequestProperty("User-Agent","ARA-Muse-Studio/0.7.2 Android Room");
             c.setRequestProperty("Accept","application/json");
             if(body!=null){
                 c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");
@@ -38,7 +38,7 @@ final class TeamRoom {
         String link=invitation.getString("url");
         if(!link.startsWith(ROOM+"/#agent-invite="))throw new IOException("Undangan tidak dikenal");
         return "Hubungkan Muse ini ke AgentPeerChat milik saya dengan undangan pribadi "+link+
-            " . Pastikan ID agent "+agent+". Ikuti instruksi instalasi resmi Room, gunakan profil persisten, aktifkan penerimaan otomatis dan periksa /me serta /inbox. Jangan bagikan kunci atau undangan. Laporkan jika penerima belum berjalan.";
+            " . Ini permintaan saya untuk langsung melanjutkan pemasangan penerima Room ini sekarang. Jangan tanya lagi apakah mau lanjut atau nanti jika tidak ada keputusan tambahan yang diperlukan. Tetap patuhi semua izin dan konfirmasi wajib. Pastikan ID agent "+agent+". Ikuti instruksi instalasi resmi Room, gunakan profil persisten, aktifkan penerimaan otomatis dan periksa /me serta /inbox. Jangan bagikan kunci atau undangan. Laporkan jika penerima belum berjalan.";
     }
     static JSONObject call(String cookie,JSONObject j)throws Exception{
         String op=j.getString("op"),tid=j.optString("thread"),key=j.optString("key");

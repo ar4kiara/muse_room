@@ -77,7 +77,7 @@ final class WakeBrowser {
     private void finish(JSONObject result){
         CompletableFuture<JSONObject> f=pending;pending=null;allowed=null;
         WebView w=view;view=null;
-        if(w!=null)try{w.stopLoading();w.onPause();w.destroy();}catch(Exception ignored){}
+        if(w!=null)try{MuseSession.flushView(w);w.stopLoading();w.onPause();w.destroy();}catch(Exception ignored){}
         if(f!=null)f.complete(result);
     }
     void close(){closed=true;ui.post(()->finish(result("cancelled",0)));}
@@ -96,3 +96,4 @@ final class WakeBrowser {
         "if(r.ok){try{await new Promise(done=>setTimeout(done,4500));const check=await fetch('/api/session?vm_state=live',{headers:{'x-app-id':'hatch-web'},credentials:'same-origin',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(7000)});if(check.ok){const z=await check.json(),v=String(z.vm_state||'').toUpperCase();if((z.vm_id||z.vmId)===vm&&['LIVE','READY','RUNNING','ACTIVE'].includes(v)){out('verified',r.status,v);return;}}}catch{}}"+
         "out('wake',r.status,safe);}catch(e){out(stage+'_error');}})()";
 }
+

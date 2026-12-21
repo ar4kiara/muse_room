@@ -1,8 +1,9 @@
 (() => {
   'use strict';
-  if(location.origin!=='https://muse.ai'||window.__araObserverInstalled)return;
-  const bridge=window.AraQuota||window.AraMuse;if(!bridge)return;
-  window.__araObserverInstalled=true;
+  const pairing=typeof amsPairing!=='undefined'&&!!amsPairing;
+  if(location.origin!=='https://muse.ai'||(!pairing&&window.__araObserverInstalled))return;
+  const bridge=window.AraQuota||window.AraMuse;if(!bridge&&!pairing)return;
+  if(!pairing)window.__araObserverInstalled=true;
   const emit=(data)=>{try{bridge.postMessage(JSON.stringify(data))}catch{}};
   const txt=e=>(e?.innerText||'').trim();
   let last='',timer=0,baseline=null,settled=false,session={};
@@ -116,7 +117,7 @@
         }
       }
     }catch(e){status=['401','403','429'].includes(e.message)?e.message:'network'}
-    if(['401','403','429'].includes(status)){emit({...sessionInfo,status});return}
+    if(['401','403','429'].includes(status)){emit({...sessionInfo,status:status==='401'?'quota401':status});return}
     q=q||observed;
     let fallback=null;
     if(!q)try{fallback=quota()}catch{}
@@ -149,7 +150,7 @@
     }catch{if(manual)emit({type:'quotaStatus',status:'unavailable'});}
     finally{quotaBusy=false;}
   }
-  if(!window.AraQuota)window.araRefreshQuota=refreshQuota;
+  if(!pairing&&!window.AraQuota)window.araRefreshQuota=refreshQuota;
   // Read only the current, already-loaded approval data. Inspired by
   // homieyangg/muse-auto-approve (MIT); see bundled THIRD_PARTY_NOTICES.md.
   const APPROVAL_CARD='[data-testid="hatch-inline-approval-card"]';
@@ -258,6 +259,43 @@
     if(!n||n.host!==m.host||n.policy!==m.policy)return null;
     if(JSON.stringify(a.serverPresentation.decisionOptions)!==JSON.stringify(other.serverPresentation.decisionOptions))return null;
     const button=safeOneTimeButton(card,a);return button?{...m,button}:null;
+  }
+  // The private invitation WebView runs this closure without a telemetry bridge.
+  if(pairing){
+    const host=amsPairing.host;
+    if(!validHost(host)||!/^\/(?:chat(?:\/[\w-]+)?|c\/[\w-]+|app|home)?\/?$/.test(location.pathname)||
+       /share|group|invite|public|recipient/i.test(location.search+location.hash)||
+       document.querySelector('[data-testid*="group-chat"],[data-testid*="shared-chat"]'))return 'unknown';
+    const pending=pendingApprovals(),cards=approvalCards();
+    if(amsPairing.before){
+      document.__amsPriorIds=pending?.map(a=>a.approvalId)??null;
+      return 'baseline';
+    }
+    const prior=document.__amsPriorIds;
+    if(amsPairing.allow&&Array.isArray(prior)&&pending?.length===1&&cards.length===1&&
+       !prior.includes(pending[0].approvalId)&&pendingAt>=amsPairing.sent&&pendingAt<=Date.now()){
+      const c=verifiedCandidate(cards[0],pending);
+      if(c&&c.host===host&&!document.__amsPairAttempt){
+        document.__amsPairAttempt=true;
+        c.button.click();
+        return 'allowed';
+      }
+    }
+    if(cards.length||pending?.length)return 'permission';
+    const buttons=[...document.querySelectorAll(BUTTONS)].filter(clickable);
+    const later=/^(?:nanti(?: saja)?|tidak sekarang|later|not now|maybe later|cancel|batal)[.!]?$/i;
+    for(const b of buttons){
+      if(!later.test(buttonLabel(b)))continue;
+      for(let c=b.parentElement,n=0;c&&c!==document.body&&n<5;c=c.parentElement,n++){
+        const t=txt(c);
+        if(t.length<1500&&/sambung|hubung|connect|pairing|AgentPeerChat/i.test(t)&&
+            [...c.querySelectorAll(BUTTONS)].some(x=>x!==b&&clickable(x)&&/lanjut|sambung|hubung|continue|connect/i.test(buttonLabel(x))))return 'decision';
+      }
+    }
+    const answers=[...document.querySelectorAll('[aria-label*="Assistant message" i],[data-testid*="assistant-message" i]')];
+    const lastText=txt(answers.at(-1));
+    if(/sambung|hubung|connect|pairing|AgentPeerChat/i.test(lastText)&&/lanjut|continue|sekarang|now/i.test(lastText)&&/nanti|later|not now/i.test(lastText))return 'decision';
+    return 'waiting';
   }
   const attempted=new Set();
   if(!window.AraQuota)window.araApproveTrusted=function(id,host,policy){

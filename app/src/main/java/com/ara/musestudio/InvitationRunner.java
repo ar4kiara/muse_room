@@ -48,6 +48,19 @@ final class InvitationRunner {
         }
         return match;
     }
+    private static volatile String activeId="";
+    static boolean using(String id){return id!=null&&!id.isEmpty()&&id.equals(activeId);}
+    private String observer;
+    private static boolean connected(JSONObject row,JSONArray health){
+        if(health==null)return false;
+        for(int k=0;k<health.length();k++){
+            JSONObject h=health.optJSONObject(k);
+            if(h!=null&&row.optString("id").equals(h.optString("id"))&&
+              (!h.isNull("last_checked_at")||!h.isNull("last_sent_at")||!h.isNull("last_ack_at")||
+              (h.optJSONObject("notification")!=null&&"connected".equals(h.optJSONObject("notification").optString("state")))))return true;
+        }
+        return false;
+    }
     private final KeepAliveService app;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -64,6 +77,7 @@ final class InvitationRunner {
     }
     void poll(){
         if(closed||busy||!active(app)||SystemClock.elapsedRealtime()<next)return;
+        activeId="";
         busy=true;
         try{
             cast=Broadcast.active(app);
@@ -78,6 +92,9 @@ final class InvitationRunner {
                 if(cast&&"pending".equals(r.optString("status")))mark(r,"timeout","Proses terputus setelah persiapan klik. Cek obrolan.");
                 if("queued".equals(r.optString("status"))){
                     if(stop){mark(r,"cancelled","Dibatalkan");continue;}
+                    activeId=r.optString("profile");
+                    if(QuotaSync.get(app).inspecting(r.optString("slot"))){busy=false;ui.postDelayed(this::poll,1200);return;}
+                    app.releaseSlot(activeId);
                     attempt=new Attempt(r);attempt.start();return;
                 }
             }
@@ -99,15 +116,12 @@ final class InvitationRunner {
                 for(int i=0;i<rows.length();i++){
                     JSONObject r=rows.optJSONObject(i);
                     if("pending".equals(r.optString("status"))){
-                        if(evidence!=null)for(int k=0;k<evidence.length();k++){
-                            JSONObject h=evidence.optJSONObject(k);
-                            if(h!=null&&r.optString("id").equals(h.optString("id"))&&
-                              (!h.isNull("last_checked_at")||!h.isNull("last_sent_at")||!h.isNull("last_ack_at")||
-                              (h.optJSONObject("notification")!=null&&"connected".equals(h.optJSONObject("notification").optString("state")))))
-                                mark(r,"success","Aktivitas penerima terdeteksi di Room");
+                        if(connected(r,evidence)){
+                            mark(r,"success","Aktivitas penerima terdeteksi di Room");
+                            if(r.has("attention"))app.getSystemService(NotificationManager.class).cancel(("invite-action-"+r.optString("profile")).hashCode());
                         }
                         if("pending".equals(r.optString("status"))&&System.currentTimeMillis()-r.optLong("at")>=600000)
-                            mark(r,"timeout",evidence==null?"Room tidak dapat diperiksa":"Belum ada aktivitas setelah 10 menit");
+                            mark(r,"timeout",r.optString("attention",evidence==null?"Room tidak dapat diperiksa":"Belum ada aktivitas setelah 10 menit. Periksa izin atau jawaban Muse."));
                     }
                     switch(r.optString("status")){
                         case "pending":waiting++;break;
@@ -157,6 +171,9 @@ final class InvitationRunner {
             if(script==null)try(InputStream in=app.getAssets().open("invitation.js");ByteArrayOutputStream bytes=new ByteArrayOutputStream()){
                 byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1)bytes.write(buf,0,n);script=bytes.toString("UTF-8");
             }
+            if(!cast&&observer==null)try(InputStream in=app.getAssets().open("muse-observer.js");ByteArrayOutputStream bytes=new ByteArrayOutputStream()){
+                byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1)bytes.write(buf,0,n);observer=bytes.toString("UTF-8");
+            }
             web=new WebView(app);WebViewCompat.setProfile(web,profile);
             WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);
             web.setWebViewClient(new WebViewClient(){
@@ -176,7 +193,8 @@ final class InvitationRunner {
         }
         void end(String status,String why){
             if(closed||attempt!=this)return;
-            attempt=null;busy=false;if(armed&&!cast)mark(row,"pending","Menunggu konfirmasi Room");
+            activeId="";MuseSession.flush(profile);
+            attempt=null;busy=false;if(armed&&!cast)mark(row,"pending",row.optString("attention","Menunggu aktivitas Room · Periksa Muse jika perlu izin"));
             else if(armed&&!"success".equals(status))mark(row,"timeout","Klik belum terverifikasi. Cek chat sebelum mengulang.");
             else mark(row,status,why);
             try{row.put("ms",SystemClock.elapsedRealtime()-started);}catch(JSONException ignored){}
@@ -261,18 +279,90 @@ final class InvitationRunner {
                 else end("timeout","");
             });
         }
+        String reviewScript(boolean before){
+            boolean allow=!before&&!row.optBoolean("roomAllowed")&&
+                app.getSharedPreferences("MainActivity",0).getBoolean("pairRoomOnce",false);
+            return "(function(amsPairing){return "+observer.trim()+"\n})({before:"+before+
+                ",allow:"+allow+",sent:"+row.optLong("at")+",host:"+JSONObject.quote(Uri.parse(TeamRoom.ROOM).getHost())+"})";
+        }
+        void review(int n){
+            if(closed||attempt!=this)return;
+            String here=web.getUrl();
+            try{
+                if(!profile.equals(slot(app,row))){end("pending","");return;}
+            }catch(Exception e){end("pending","");return;}
+            if(path(here).isEmpty()){end("pending","");return;}
+            web.evaluateJavascript(reviewScript(false),value->{
+                if(closed||attempt!=this)return;
+                boolean permission="\"permission\"".equals(value);
+                boolean decision="\"decision\"".equals(value);
+                if("\"allowed\"".equals(value)){
+                    try{row.put("roomAllowed",true);}catch(JSONException ignored){}
+                    mark(row,"pending","Izin sekali diklik · Menunggu Muse");save();
+                }else if((permission||decision)&&n>=2){
+                    String reason=permission?"Perlu izin situs di Muse":"Muse menunggu jawaban sambungkan atau nanti";
+                    try{row.put("attention",reason);}catch(JSONException ignored){}
+                    notifyReview(reason,permission);
+                    end("pending","");return;
+                }
+                if(n==4||n==12)checkRoom();
+                if(n>=17){end("pending","");return;}
+                ui.postDelayed(()->review(n+1),2500);
+            });
+        }
+        boolean checkingRoom;
+        void checkRoom(){
+            if(checkingRoom)return;
+            checkingRoom=true;
+            String session=WakePilot.cookies("ara_room_v1",TeamRoom.ROOM),expectedOwner=owner;
+            worker.execute(()->{
+                JSONArray health=null;
+                try{
+                    JSONObject d=TeamRoom.call(session,new JSONObject().put("op","directory"));
+                    if(expectedOwner.equals(d.optString("owner")))health=d.optJSONArray("health");
+                }catch(Exception ignored){}
+                JSONArray result=health;
+                ui.post(()->{
+                    checkingRoom=false;
+                    if(!closed&&attempt==this&&connected(row,result)){
+                        armed=false;end("success","Aktivitas penerima terdeteksi di Room");
+                    }
+                });
+            });
+        }
+        void notifyReview(String reason,boolean permission){
+            try{
+                NotificationManager mgr=app.getSystemService(NotificationManager.class);
+                mgr.createNotificationChannel(new NotificationChannel(CHANNEL,"Hasil undangan dan broadcast",NotificationManager.IMPORTANCE_HIGH));
+                String id=row.optString("profile");
+                int code=("invite-action-"+id).hashCode();
+                Intent intent=new Intent(app,MainActivity.class).putExtra("accountId",id).putExtra("approval",permission)
+                    .setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                PendingIntent pi=PendingIntent.getActivity(app,code,intent,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+                mgr.notify(code,new Notification.Builder(app,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info)
+                    .setContentTitle(row.optString("name")+" · Periksa Muse").setContentText(reason)
+                    .setContentIntent(pi).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).build());
+            }catch(RuntimeException ignored){}
+        }
+        boolean baseline;
         void send(String prompt,int n){
             if(closed||attempt!=this)return;
             String current=web.getUrl();
             if(!path(url).isEmpty()&&path(url).equals(path(current)))url=current;
             if(!valid())return;
+            if(!cast&&!baseline){
+                baseline=true;web.evaluateJavascript(reviewScript(true),ignored->send(prompt,n));return;
+            }
             try{row.put("at",System.currentTimeMillis());}catch(JSONException ignored){}
             mark(row,"pending","Memeriksa tombol Kirim");
             if(!save()){end("failed","Gagal menyimpan status");return;}
             armed=true;
             web.evaluateJavascript(js("send",prompt),x->{
                 if(closed||attempt!=this)return;
-                if("\"clicked\"".equals(x)||x==null||"null".equals(x)){if(cast)ui.postDelayed(()->confirmChat(prompt,0),1800);else ui.postDelayed(()->end("pending",""),6500);return;}
+                if("\"clicked\"".equals(x)||x==null||"null".equals(x)){if(cast)ui.postDelayed(()->confirmChat(prompt,0),1800);else{
+                    mark(row,"pending","Memeriksa izin dan jawaban Muse");save();
+                    ui.postDelayed(()->review(0),2000);
+                }return;}
                 armed=false;mark(row,"sending","Menunggu tombol Kirim");save();
                 if(n<30&&("\"disabled\"".equals(x)||"\"missing\"".equals(x))){
                     ui.postDelayed(()->send(prompt,n+1),750);return;
@@ -281,5 +371,5 @@ final class InvitationRunner {
             });
         }
     }
-    void close(){closed=true;ui.removeCallbacksAndMessages(null);if(attempt!=null&&attempt.web!=null)attempt.web.destroy();worker.shutdownNow();}
+    void close(){activeId="";if(attempt!=null)MuseSession.flush(attempt.profile);closed=true;ui.removeCallbacksAndMessages(null);if(attempt!=null&&attempt.web!=null)attempt.web.destroy();worker.shutdownNow();}
 }

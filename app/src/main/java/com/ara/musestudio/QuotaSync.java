@@ -108,7 +108,9 @@ final class QuotaSync {
                 if(expired)x.remove("vmState");
                 else if(!result.optString("vmState").isEmpty())x.put("vmState",result.optString("vmState")).put("vmAt",sessionAt);
             }
-            if(batch&&("403".equals(status)||"401".equals(status)))x.put("verifiedAt",0);
+            if(!batch&&result.optBoolean("verified")&&now-x.optLong("lastFlush")>30000){
+                MuseSession.flush(key);x.put("lastFlush",now);
+            }
             if(batch||good)x.put("attempt",now).put("failure",good?"":reason(status));
             if(good){
                 q.put("source","server").put("syncedAt",now);
@@ -136,6 +138,7 @@ final class QuotaSync {
     private String reason(String s){
         switch(s){
             case "401":return "Login ulang";
+            case "quota401":return "Akses kuota perlu diperiksa";
             case "403":return "Akses ditolak";
             case "429":return "Batas permintaan";
             case "network":return "Koneksi gagal";
@@ -176,6 +179,11 @@ final class QuotaSync {
         for(int i=0;i<all.length();i++){
             JSONObject a=all.optJSONObject(i);if(a==null||!hasCookies(a.optString("id")))continue;
             JSONObject x=info(profile(a));
+            if(!manual&&listener!=null&&x.optLong("verifiedAt")>0&&
+                System.currentTimeMillis()-x.optLong("verifiedAt")<120000&&
+                System.currentTimeMillis()-x.optLong("attempt")<120000&&x.optString("failure").isEmpty()){
+                quotaDue=Math.min(quotaDue,now+120000L);continue;
+            }
             if(!manual&&listener==null&&System.currentTimeMillis()-x.optLong("attempt")<900000){
                 long remaining=900000-(System.currentTimeMillis()-x.optLong("attempt"));
                 quotaDue=Math.min(quotaDue,now+Math.max(30000L,remaining));continue;
@@ -186,6 +194,7 @@ final class QuotaSync {
         for(JSONObject a:eligible)quotaQueue.add(a.optString("id"));
         quotaTotal=quotaQueue.size();quotaOK=quotaLogin=quotaPage=0;manualRun=manual;
         if(quotaTotal==0){
+            if(!manual&&listener!=null&&quotaDue==now+120000L){quotaSummary="Data sesi masih baru";changed();return;}
             if(listener!=null){quotaSummary="Belum ada sesi Muse";quotaDue=now+60000L;if(manual)changed();}
             return;
         }
@@ -193,8 +202,10 @@ final class QuotaSync {
         quotaSummary="Memeriksa "+quotaTotal+" sesi…";
         changed();nextQuota();
     }
+    boolean inspecting(String profile){return profile.equals(currentProfile);}
     private void nextQuota(){
         if((listener==null&&!background)||!quotaRunning)return;
+        if(InvitationRunner.using(quotaQueue.peek())){ui.postDelayed(quotaStep,3000);return;}
         String id=quotaQueue.poll();
         if(id==null){
             quotaRunning=false;
@@ -286,6 +297,7 @@ final class QuotaSync {
                 try{accept(row,new JSONObject().put("status",currentError),true);}catch(Exception ignored){}
             }
         }
+        MuseSession.flush(currentProfile);
         currentId="";currentProfile="";
         if(old!=null)try{old.stopLoading();old.destroy();}catch(Exception ignored){}
         if(quotaRunning)ui.postDelayed(quotaStep,listener==null?1400:350);
@@ -299,3 +311,4 @@ final class QuotaSync {
     }
 
 }
+

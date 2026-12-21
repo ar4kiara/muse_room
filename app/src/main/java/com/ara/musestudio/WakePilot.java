@@ -114,6 +114,7 @@ final class WakePilot {
                 if(seq<=last){report(state.getString("status_"+run,"Siap · menunggu pesan baru"));return;}
                 if(created<=0||System.currentTimeMillis()-created<20000){report("Memberi Hook kesempatan memproses #"+seq);return;}
                 if(!current(id,run))return;
+                if(InvitationRunner.using(id)){report("Menunggu pengiriman Muse selesai");return;}
                 final long messageSeq=seq;
                 // Persist before any browser action: an ambiguous failure must not replay this message.
                 if(!state.edit().putLong(k,seq).putString("status_"+run,"Wake browser #"+seq+" · memeriksa sesi").commit())return;

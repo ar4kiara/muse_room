@@ -166,7 +166,7 @@ window.TeamUI=(()=>{
   if(!batch.length)return '';
   const counts=Object.keys(batchLabels).map(k=>[k,batch.filter(x=>x.status===k).length]).filter(x=>x[1]);
   return '<div class="card"><h2>Hasil undangan</h2><b>'+counts.map(([k,n])=>n+' '+batchLabels[k].toLowerCase()).join(' · ')+'</b>'+
-   batch.map(x=>'<div class="line-row"><div class="grow"><b>'+E(x.name)+'</b><br><small>'+E(x.reason)+'</small>'+(['failed','timeout'].includes(x.status)&&data.accounts.some(a=>a.id===x.profile)?'<br><button class="secondary" data-action="open" data-id="'+E(x.profile)+'">Buka Muse</button>':'')+'</div>'+E(batchLabels[x.status])+'</div>').join('')+
+   batch.map(x=>'<div class="line-row"><div class="grow"><b>'+E(x.name)+'</b><br><small>'+E(x.reason)+(x.roomAllowed?' · Izin sekali diklik':'')+'</small>'+((['failed','timeout'].includes(x.status)||x.status==='pending')&&data.accounts.some(a=>a.id===x.profile)?'<br><button class="secondary" data-action="open" data-id="'+E(x.profile)+'">Buka Muse</button>':'')+'</div>'+E(batchLabels[x.status])+'</div>').join('')+
    (!sending&&batch.some(x=>x.status==='failed')?btn('retryInvites','Ulangi yang gagal'):'')+
    '<p>Berhasil berarti Room mendeteksi aktivitas penerima. Pemeriksaan tiap 30 detik hingga 10 menit. Notifikasi dikirim saat antrean selesai.</p></div>';
  }
@@ -226,6 +226,7 @@ window.TeamUI=(()=>{
  function members(){
   return reportBatch()+'<div class="card"><h2>Tambah agent Room</h2><p>Untuk agent baru saja. Jika sudah terdaftar, pilih dari daftar profil di bawah.</p><input id="agentName" maxlength="60" aria-label="Nama agent baru" placeholder="Nama agent baru" value="'+E(newName)+'">'+btn('addAgent','+ Tambah agent',true)+'</div><div class="card"><h2>Profil AMS → Agent Room</h2><p>Periksa pasangan yang disarankan. Pemetaan menggunakan agent yang sudah terdaftar. Ganti tautan lama di menu Akun.</p>'+
    data.accounts.map(r=>'<div class="line-row"><div class="grow"><b>'+E(r.label)+'</b><br><small>'+(!r.cookie||r.expired?'Periksa login':r.autoEnabled?E(r.autoStatus):'Wake nonaktif')+'</small></div><select aria-label="Agent untuk '+E(r.label)+'" data-link="'+E(r.id)+'" '+(r.agentId?'disabled':'')+'>'+names(links[r.id])+'</select></div>').join('')+
+   '<p><button class="secondary" data-action="pairPermission">Izin sekali situs Room · '+(data.pairRoomOnce?'Aktif':'Nonaktif')+'</button></p><small>Untuk semua profil saat undangan otomatis. Pertanyaan lanjutan tetap perlu jawabanmu. Ketuk notifikasi untuk membuka profil.</small>'+
    '<div class="teamActions">'+btn('map','Hubungkan semua',true)+btn('wake','Hubungkan + Auto Wake')+btn('off','Matikan semua Wake')+btn('inviteMissing',sending?'Antrean berjalan':'Undang yang belum terhubung',true,sending?'disabled':'')+'</div><p>Sekali ketuk langsung mengirim undangan pribadi ke profil yang sudah dipasangkan dan belum ada aktivitas Room. Periksa pasangan sebelum menekan tombol. Tunggu sampai antrean tersimpan. AMS kemudian bekerja di latar belakang.</p><p>Wake memeriksa satu profil tiap 30 detik. Sesi Muse dan penerima Room harus sudah disiapkan.</p></div>'+
    '<div class="card"><h2>Anggota & jabatan</h2><p>Pilih satu koordinator. Nama panggilan dan arsip berlaku di Tim untuk proyek baru. ID Room tetap. Agent tanpa riwayat inbox atau pesan tidak dicentang otomatis.</p>'+
    dir.filter(visibleAgent).map(a=>{

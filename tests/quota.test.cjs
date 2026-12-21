@@ -46,6 +46,8 @@ async function runSession(key,fetch,check=false,usage='',path='/'){
     assert.equal(url,'https://muse.ai/_next/static/app.js');
     return reply('"'+key+'", "fetchSubscriptionAction"');
   }}
+  const deniedUsage=await runSession(key,async()=>({ok:false,status:401}));
+  assert.equal(deniedUsage.status,"quota401");assert.equal(deniedUsage.verified,true);
   for(const status of [401,403,429]){
     let n=0;
     const blocked=await runSession(key,async()=>{n++;return {status,ok:false}},true);
@@ -91,3 +93,4 @@ const tools=fs.readFileSync('app/src/main/assets/room-tools.js','utf8');
 new vm.Script(tools);
 assert.ok(tools.includes("await check();\n           await api('/messages'"));
 console.log('Studio v0.4.1: freshness, status, recommendation, pilot and Room tool checks passed');
+
