@@ -114,7 +114,7 @@ const AMSProjects=(()=>{
  return {roles,match,project,step,event,same};
 })();
 if(typeof module!=='undefined')module.exports=AMSProjects;
-if(typeof window!=='undefined'){
+if(typeof window!=='undefined'&&!window.ProjectBridge){
 window.TeamUI=(()=>{
  const P=AMSProjects,E=esc,storeKey='ams.project.6',requests=new Map();
  let dir=[],health=[],owner='',links={},slots={},projects=[],selected='',view='members',busy=false,note='',error='',title='',brief='',confirm='',opened=new Set();
@@ -129,7 +129,34 @@ window.TeamUI=(()=>{
  const save=()=>{if(owner)localStorage.setItem(storeKey+owner,JSON.stringify({projects,slots,selected}))};
  const current=()=>projects.find(p=>p.id===selected);
  const quota=id=>{const r=data.accounts.find(a=>a.agentId===id);return r?available(r):-1};
- const agents=()=>dir.filter(a=>slots[a.id]?.on).map(a=>({id:a.id,name:a.name,...slots[a.id]}));
+ const profile=id=>data.accounts.find(r=>r.agentId===id);
+ const receiver=id=>health.find(h=>h.id===id);
+ const online=id=>receiver(id)?.notification?.state==='connected';
+ const ready=id=>online(id)||!!(receiver(id)?.last_checked_at||receiver(id)?.last_sent_at||receiver(id)?.last_ack_at);
+ const recent=id=>online(id)||['last_checked_at','last_sent_at','last_ack_at'].some(k=>Date.now()-Date.parse(receiver(id)?.[k])<3600000);
+ const visibleAgent=a=>!slots[a.id]?.hidden;
+ const agents=()=>dir.filter(a=>visibleAgent(a)&&slots[a.id]?.on).map(a=>({id:a.id,name:slots[a.id].alias?.trim()||a.name,...slots[a.id]}));
+ let service=false,refreshing=false;
+ async function refresh(){
+  if(!data.nativeProjects||!owner||refreshing)return;
+  refreshing=true;
+  try{
+   const r=await api('snapshots',{owner});
+   service=r.running;
+   for(const p of r.projects){
+    const i=projects.findIndex(q=>q.id===p.id);
+    if(i<0)projects.unshift(p);else if((projects[i].rev||0)<=p.rev)projects[i]=p;
+   }
+   if(!selected)selected=projects[0]?.id||'';
+   save();
+  }finally{refreshing=false}
+ }
+ async function schedule(p){
+  const result=await api('schedule',{owner,project:p});
+  Object.assign(p,result);save();note=p.paused?'Proyek dijeda':'Dijadwalkan ke layanan Android.';
+ }
+ let focus='',newName='';
+
  async function directory(){
   const d=await api('directory');
   if(!d.owner||!Array.isArray(d.items))throw Error('Direktori Room tidak lengkap.');
@@ -144,24 +171,35 @@ window.TeamUI=(()=>{
   dir.forEach((a,i)=>{
    const known=P.roles.find(r=>r[0]===a.name.toLowerCase());
    const fallback=P.roles[(i%8)+1];
-   if(!slots[a.id])slots[a.id]={on:!!known||choices.includes(a.id),role:(known||fallback)[1],stage:(known||fallback)[2]};
+   if(!slots[a.id])slots[a.id]={on:recent(a.id),role:(known||fallback)[1],stage:(known||fallback)[2]};
+   const slot=slots[a.id];
+   if(slot.hidden===undefined)slot.hidden=/^ara[- _]?muse[- _]?0*1$/i.test(a.name);
+   if(slot.hidden||!ready(a.id))slot.on=false;
   });
+  const chosen=agents();
+  if(chosen.length&&!chosen.some(a=>a.stage===0)&&!chosen.some(a=>slots[a.id].custom)){
+   const lead=slots[chosen[0].id];lead.stage=0;lead.role='Koordinator';
+  }
+  await refresh();
+  if(focus){if(projects.some(p=>p.id===focus)){selected=focus;view='board';opened.clear()}focus=''}
   save();note=dir.length+' agent aktif di direktori Room. '+(d.health?'Status penerima diperbarui.':'Data penerima belum tersedia.');
  }
  const btn=(action,label,accent=false,extra='')=>'<button type="button" class="'+(accent?'primary':'secondary')+'" data-team="'+action+'" '+extra+(busy?' disabled':'')+'>'+E(label)+'</button>';
  const opt=(id,label,on)=>'<option value="'+E(id)+'" '+(on?'selected':'')+'>'+E(label)+'</option>';
- const names=(id)=>opt('','Belum dipetakan',!id)+dir.map(a=>opt(a.id,a.name,a.id===id)).join('');
+ const names=(id)=>opt('','Belum dipetakan',!id)+dir.filter(a=>visibleAgent(a)||a.id===id).map(a=>opt(a.id,a.name,a.id===id)).join('');
  const stages=['Koordinasi','Riset','Rancangan','Implementasi','Validasi','Rilis','Integrasi'];
  const labels={ready:'Antre',sending:'Verifikasi kiriman',waiting:'Menunggu jawaban',blocked:'Kendala',done:'Hasil masuk'};
  function members(){
-  return '<div class="card"><h2>Profil AMS → Agent Room</h2><p>Periksa pasangan yang disarankan. Pemetaan menggunakan agent yang sudah terdaftar. Ganti tautan lama di menu Akun.</p>'+
+  return '<div class="card"><h2>Tambah agent Room</h2><p>Untuk agent baru saja. Jika sudah terdaftar, pilih dari daftar profil di bawah.</p><input id="agentName" maxlength="60" aria-label="Nama agent baru" placeholder="Nama agent baru" value="'+E(newName)+'">'+btn('addAgent','+ Tambah agent',true)+'</div><div class="card"><h2>Profil AMS → Agent Room</h2><p>Periksa pasangan yang disarankan. Pemetaan menggunakan agent yang sudah terdaftar. Ganti tautan lama di menu Akun.</p>'+
    data.accounts.map(r=>'<div class="line-row"><div class="grow"><b>'+E(r.label)+'</b><br><small>'+(!r.cookie||r.expired?'Periksa login':r.autoEnabled?E(r.autoStatus):'Wake nonaktif')+'</small></div><select aria-label="Agent untuk '+E(r.label)+'" data-link="'+E(r.id)+'" '+(r.agentId?'disabled':'')+'>'+names(links[r.id])+'</select></div>').join('')+
-   '<div class="teamActions">'+btn('map','Hubungkan semua',true)+btn('wake','Hubungkan + Auto Wake')+btn('off','Matikan semua Wake')+'</div><p>Wake memeriksa satu profil tiap 30 detik. Sesi Muse dan penerima Room harus sudah disiapkan.</p></div>'+
-   '<div class="card"><h2>Anggota & jabatan</h2><p>Centang anggota lalu pilih satu koordinator. Perubahan berlaku untuk proyek baru.</p>'+
-   dir.map(a=>{
-    const s=slots[a.id],h=health.find(h=>h.id===a.id),q=quota(a.id);
-    return '<div class="person"><label><input type="checkbox" data-on="'+E(a.id)+'" '+(s.on?'checked':'')+'> '+E(a.name)+'</label><small>'+(q>=0?'Sisa '+q+'% · ':'')+(h?.last_checked_at?'Cek inbox '+E(formatMoment(Date.parse(h.last_checked_at)))+' · '+Number(h.pending_count||0)+' tertunda':'Belum ada bukti cek inbox')+'</small><div class="teamFields"><input data-role="'+E(a.id)+'" aria-label="Jabatan" maxlength="45" value="'+E(s.role)+'"><select aria-label="Tahap" data-stage="'+E(a.id)+'">'+stages.slice(0,6).map((l,i)=>opt(i,l,i===s.stage)).join('')+'</select></div></div>';
-   }).join('')+'<div class="teamActions">'+btn('new','Buat proyek',true)+btn('group','Gabung grup tim')+'</div></div>';
+   '<div class="teamActions">'+btn('map','Hubungkan semua',true)+btn('wake','Hubungkan + Auto Wake')+btn('off','Matikan semua Wake')+btn('inviteMissing','Undang yang belum terhubung')+'</div><p>Wake memeriksa satu profil tiap 30 detik. Sesi Muse dan penerima Room harus sudah disiapkan.</p></div>'+
+   '<div class="card"><h2>Anggota & jabatan</h2><p>Pilih satu koordinator. Nama panggilan dan arsip berlaku di Tim untuk proyek baru. ID Room tetap. Agent tanpa riwayat inbox atau pesan tidak dicentang otomatis.</p>'+
+   dir.filter(visibleAgent).map(a=>{
+    const s=slots[a.id],h=receiver(a.id),q=quota(a.id),r=profile(a.id);
+    const state=online(a.id)?'Penerima terhubung':h?.last_sent_at?'Pernah mengirim pesan':h?.last_ack_at?'Pernah menerima pesan':h?.last_checked_at?'Pernah cek inbox':health.length?'Penerima belum terverifikasi':'Status penerima tidak tersedia';
+    const controls='<div class="teamActions">'+(r?btn('invite','Kirim undangan',true,'data-id="'+E(a.id)+'"')+btn('install','Salin manual',false,'data-id="'+E(a.id)+'"'): '<small>Simpan pasangan profil untuk memasang penerima.</small>')+btn('hide','Arsipkan',false,'data-id="'+E(a.id)+'"')+'</div>';
+    return '<div class="person"><label><input type="checkbox" data-on="'+E(a.id)+'" '+(s.on?'checked':'')+'> '+E(a.name)+'</label><small>'+E(state)+(ready(a.id)&&!recent(a.id)?' · Tidak ada aktivitas baru selama 1 jam':'')+' · '+(q>=0?'Sisa '+q+'% · ':'')+(h?.last_checked_at?'Cek inbox '+E(formatMoment(Date.parse(h.last_checked_at)))+' · '+Number(h.pending_count||0)+' tertunda':'Belum ada bukti cek inbox')+'</small>'+controls+'<input maxlength="35" aria-label="Nama panggilan" placeholder="Nama panggilan di Tim" data-alias="'+E(a.id)+'" value="'+E(s.alias||'')+'"><div class="teamFields"><input data-role="'+E(a.id)+'" aria-label="Jabatan" maxlength="45" value="'+E(s.role)+'"><select aria-label="Tahap" data-stage="'+E(a.id)+'">'+stages.slice(0,6).map((l,i)=>opt(i,l,i===s.stage)).join('')+'</select></div></div>';
+   }).join('')+'<div class="teamActions">'+btn('new','Buat proyek',true)+btn('group','Gabung grup tim')+'</div></div><details class="card"><summary>Arsip agent ('+dir.filter(a=>!visibleAgent(a)).length+')</summary>'+dir.filter(a=>!visibleAgent(a)).map(a=>'<div class="line-row"><b class="grow">'+E(a.name)+'</b>'+btn('restore','Pulihkan',false,'data-id="'+E(a.id)+'"')+'</div>').join('')+'</details>';
  }
  function creator(){
   const team=agents();
@@ -171,7 +209,7 @@ window.TeamUI=(()=>{
   const p=current();
   if(!p)return '<div class="card"><h2>Belum ada proyek</h2>'+btn('new','Buat proyek',true)+'</div>';
   const n=p.tasks.filter(t=>t.state==='done').length;
-  return '<div class="card"><select aria-label="Proyek" id="teamSelect">'+projects.map(r=>opt(r.id,r.title+' · '+formatMoment(r.started),r===p)).join('')+'</select><p>'+E(p.brief)+'</p><progress max="'+p.tasks.length+'" value="'+n+'"></progress><b>'+n+'/'+p.tasks.length+' hasil · '+(p.finished?'Laporan diterima':p.paused?'Dijeda':'Berjalan')+'</b><p>'+(p.thread?'Grup Room · '+E(p.thread):'Menyiapkan grup')+'</p><div class="teamActions">'+(p.finished?'':btn('pause',p.paused?'Lanjutkan':'Jeda')+btn('sync','Periksa sekarang',true))+btn('room','Obrolan')+'</div><p>Buka tab Tim untuk meneruskan tahap tiap 30 detik. Jeda menghentikan pengiriman berikutnya. Pesan yang sudah dikirim tetap ada.</p></div>'+
+  return '<div class="card"><select aria-label="Proyek" id="teamSelect">'+projects.map(r=>opt(r.id,r.title+' · '+formatMoment(r.started),r===p)).join('')+'</select><p>'+E(p.brief)+'</p><progress max="'+p.tasks.length+'" value="'+n+'"></progress><b>'+n+'/'+p.tasks.length+' hasil · '+(p.finished?'Laporan diterima':p.paused?'Dijeda':'Berjalan')+'</b><p>'+(p.thread?'Grup Room · '+E(p.thread):'Menyiapkan grup')+'</p><div class="teamActions">'+(p.finished?'':btn('pause',p.paused?'Lanjutkan':'Jeda')+btn('sync',p.rev?'Perbarui status':'Aktifkan latar belakang',true))+btn('room','Obrolan')+'</div><p>'+(p.rev?(p.finished?'Selesai':p.paused?'Jeda':service?'Layanan Android aktif':'Menunggu layanan Android'):'Proyek lama · aktifkan latar belakang untuk melanjutkan')+' · '+(p.checked?E(formatMoment(p.checked)):'Belum diperiksa')+'</p><p>'+E(p.fault||'')+'</p><p>'+(data.permission&&data.projectAlerts?'Notifikasi hasil aktif':'Cek izin dan notifikasi proyek di Setelan')+' · Jeda menghentikan pengiriman berikutnya.</p></div>'+
    p.tasks.map((t,i)=>'<details class="card" data-task="'+i+'" '+(opened.has(i)||t.stage===6&&p.finished?'open':'')+'><summary><small>'+E(stages[t.stage])+' · '+E(labels[t.state])+'</small><br><b>'+E(t.name)+' · '+E(t.role)+'</b></summary>'+
     (t.sent?'<p>Dikirim '+E(formatMoment(t.sent))+'</p>':'')+
     (t.unmarked?'<p>Balasan tanpa penanda dari '+E(t.name)+'. Periksa sebelum melanjutkan.</p><pre>'+E(t.unmarked)+'</pre>'+btn('accept','Gunakan sebagai hasil',false,'data-i="'+i+'"'):'')+
@@ -182,6 +220,7 @@ window.TeamUI=(()=>{
  }
  function draw(){
   if(tab!=='team')return;
+  if(data.projectFocus&&!busy&&!focus){focus=data.projectFocus;data.projectFocus='';send({action:'focusRead'});run(directory);return}
   const tabs=[['members','Anggota'],['new','Proyek baru'],['board','Papan tugas']];
   $('#content').innerHTML='<div id="team"><section class="hero"><div class="eyebrow green">ARA MUSE • TIM</div><h1>Ruang proyek</h1><p>'+agents().length+' anggota dipilih · '+projects.length+' proyek lokal</p></section><div class="permit-tabs">'+tabs.map(([k,l])=>'<button data-team="'+k+'" aria-pressed="'+(view===k)+'">'+l+'</button>').join('')+'</div><div class="card"><div class="line-row"><div class="grow" role="status">'+E(busy?'Menghubungi Room…':error||note||'Masuk ke Obrolan sebagai Owner kemudian periksa agent.')+'</div>'+btn('check',owner?'Perbarui':'Periksa agent',true)+'</div></div>'+
     (owner?(view==='members'?members():view==='new'?creator():board()):btn('room','Buka Obrolan'))+
@@ -192,7 +231,9 @@ window.TeamUI=(()=>{
   try{await fn()}catch(e){error=String(e.message||e).slice(0,220)}finally{busy=false;draw()}
  }
  async function sync(){
-  const p=current();if(!p||p.paused||p.finished)return;
+  const p=current();if(!p||p.finished)return;
+  if(data.nativeProjects){await schedule(p);return}
+  if(p.paused)return;
   await P.step(p,api,save,quota);note='Terakhir diperiksa '+formatMoment(Date.now());
  }
  async function join(){
@@ -223,10 +264,26 @@ window.TeamUI=(()=>{
   }
   if(k==='room'){go('room');return}
   if(k==='check'){run(directory);return}
-  if(['members','board','new'].includes(k)){view=k;error='';draw();if(!owner)run(directory);return}
+  if(['members','board','new'].includes(k)){view=k;error='';draw();if(!owner)run(directory);else if(k==='board'&&data.nativeProjects)run(refresh);return}
   if(!owner)return;
+  if(k==='hide'||k==='restore'){
+   const slot=slots[b.dataset.id];slot.hidden=k==='hide';slot.on=false;save();draw();return;
+  }
+  if(k==='addAgent'){
+   const name=newName.trim();
+   if(!name||dir.some(a=>a.name.trim().toLowerCase()===name.toLowerCase())){error='Isi nama baru yang belum terdaftar.';draw();return}
+   ask('Buat agent '+name+' di Room ini?',async()=>{
+    await api('createAgent',{owner,name});newName='';await directory();note='Agent '+name+' dibuat. Pasangkan ke profil dan simpan sebelum mengundang.';
+   });return
+  }
+  if(k==='invite'||k==='inviteMissing'){
+   const targets=dir.filter(a=>visibleAgent(a)&&profile(a.id)&&(k==='invite'?a.id===b.dataset.id:!ready(a.id)&&!!receiver(a.id)));
+   if(!targets.length){error='Belum ada profil yang bisa diundang. Simpan pasangan dan perbarui status penerima.';draw();return}
+   ask('Buka profil untuk '+targets.map(a=>a.name).join(', ')+'? Periksa chat pribadi sebelum menekan Kirim di tiap profil.',()=>send({action:'inviteAgents',owner,agents:targets.map(a=>a.id)}));return
+  }
+  if(k==='install'){send({action:'pairAgent',owner,agent:b.dataset.id});return}
   if(k==='map'||k==='wake'){
-   const list=data.accounts.flatMap(r=>{const a=dir.find(a=>a.id===links[r.id]);return a?[{id:r.id,agentId:a.id,agent:a.name}]:[]});
+   const list=data.accounts.flatMap(r=>{const a=dir.find(a=>visibleAgent(a)&&a.id===links[r.id]);return a?[{id:r.id,agentId:a.id,agent:a.name}]:[]});
    if(!list.length||new Set(list.map(l=>l.agentId)).size!==list.length){error='Periksa pasangan profil. Setiap agent harus unik.';draw();return}
    ask('Simpan '+list.length+' pasangan'+(k==='wake'?' dan aktifkan Auto Wake untuk sesi yang sudah login':'')+'? '+(data.accounts.length-list.length)+' dilewati.',()=>send({action:'batchTeam',links:list,wake:k==='wake'}));return;
   }
@@ -234,14 +291,19 @@ window.TeamUI=(()=>{
   if(k==='group'){ask('Gabungkan '+agents().map(a=>a.name).join(', ')+' ke grup tim?',join);return}
   if(k==='start'){
    const team=agents();
-   ask('Bagikan brief dan mulai tugas untuk '+team.map(a=>a.name).join(', ')+'?',async()=>{
+   const unverified=team.filter(a=>!ready(a.id));
+   if(unverified.length){error='Belum terverifikasi: '+unverified.map(a=>a.name).join(', ')+'. Pasang penerima dan perbarui, atau hapus centang dulu.';draw();return}
+   ask((team.some(a=>!recent(a.id))?'Ada agent tanpa aktivitas dalam satu jam terakhir. ':'')+'Bagikan brief dan mulai tugas untuk '+team.map(a=>a.name).join(', ')+'?',async()=>{
     if(team.some(a=>!a.role.trim()))throw Error('Isi semua jabatan yang dipilih.');
     const p=P.project(uid(),owner,title,brief,team);projects.unshift(p);selected=p.id;save();opened.clear();title='';brief='';view='board';await sync();
    });return;
   }
   const p=current();if(!p)return;
-  if(k==='sync')run(sync);
-  if(k==='pause')run(async()=>{p.paused=!p.paused;P.event(p,p.paused?'Dijeda':'Dilanjutkan');save();await sync()});
+  if(k==='sync')run(data.nativeProjects&&p.rev?refresh:sync);
+  if(k==='pause')run(async()=>{
+   if(data.nativeProjects)await refresh();
+   const row=current();row.paused=!row.paused;P.event(row,row.paused?'Dijeda':'Dilanjutkan');save();await sync()
+  });
   if(k==='accept'){
    const t=p.tasks[Number(b.dataset.i)];
    if(t.state!=='waiting'||!t.unmarked)return;
@@ -263,19 +325,23 @@ window.TeamUI=(()=>{
  document.addEventListener('click',e=>{const b=e.target.closest('[data-team]');if(b)act(b)});
  document.addEventListener('toggle',e=>{if(e.target.dataset?.task!=null){const i=Number(e.target.dataset.task);e.target.open?opened.add(i):opened.delete(i)}},true);
  document.addEventListener('input',e=>{
-  const el=e.target;if(el.id==='teamTitle')title=el.value;if(el.id==='teamBrief')brief=el.value;
-  if(el.dataset?.role){slots[el.dataset.role].role=el.value;save()}
+  const el=e.target;if(el.id==='agentName')newName=el.value;if(el.id==='teamTitle')title=el.value;if(el.id==='teamBrief')brief=el.value;
+  if(el.dataset?.alias){slots[el.dataset.alias].alias=el.value;save()}
+  if(el.dataset?.role){slots[el.dataset.role].custom=true;slots[el.dataset.role].role=el.value;save()}
  });
  document.addEventListener('change',e=>{
   const el=e.target,d=el.dataset;if(!d||busy||confirm)return;
   if(d.link){links[d.link]=el.value;return}
   if(d.on)slots[d.on].on=el.checked;
-  else if(d.stage)slots[d.stage].stage=Number(el.value);
+  else if(d.stage){slots[d.stage].stage=Number(el.value);slots[d.stage].custom=true;}
   else if(el.id==='teamSelect'){selected=el.value;opened.clear();error='';note=''}
   else return;
   save();draw();
  });
- setInterval(()=>{if(!busy&&!confirm&&!document.activeElement?.matches?.('#team select')&&tab==='team'&&view==='board'&&!document.hidden&&current()&&!current().paused&&!current().finished&&!error)run(sync)},30000);
+ setInterval(()=>{if(!busy&&!confirm&&!document.activeElement?.matches?.('#team select')&&tab==='team'&&view==='board'&&!document.hidden&&current()&&!current().paused&&!current().finished&&!error){
+   if(data.nativeProjects){refresh().then(()=>{if(!busy&&!confirm&&view==='board')draw()}).catch(e=>{error=e.message;draw()})}
+   else run(sync)
+  }},10000);
  return {draw};
 })();
 }

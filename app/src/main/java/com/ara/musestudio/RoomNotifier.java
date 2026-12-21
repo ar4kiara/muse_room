@@ -20,6 +20,9 @@ final class RoomNotifier {
     private final java.util.concurrent.atomic.AtomicBoolean busy=new java.util.concurrent.atomic.AtomicBoolean();
     private volatile boolean closed=false;
     private String identity="",lastCookie="";
+    private final Map<String,ArrayDeque<String>> snippets=new LinkedHashMap<String,ArrayDeque<String>>(){
+        protected boolean removeEldestEntry(Map.Entry<String,ArrayDeque<String>> entry){return size()>24;}
+    };
     RoomNotifier(Context c){context=c.getApplicationContext();state=context.getSharedPreferences("room_notification_state",Context.MODE_PRIVATE);}
     static void createChannel(Context c){
         NotificationChannel channel=new NotificationChannel(CHANNEL,"Pesan masuk Obrolan",NotificationManager.IMPORTANCE_HIGH);
@@ -57,7 +60,7 @@ final class RoomNotifier {
         String cookie=cookie();if(cookie.isEmpty()){KeepAliveService.notificationStatus="Masuk ke Obrolan dahulu";busy.set(false);return;}
         worker.execute(()->{try{
             if(!enabled())return;
-            if(identity.isEmpty()||!cookie.equals(lastCookie)){identity=who(cookie);lastCookie=cookie;}
+            if(identity.isEmpty()||!cookie.equals(lastCookie)){identity=who(cookie);lastCookie=cookie;snippets.clear();}
             String k="cursor_"+identity;
             if(!state.contains(k)){long start=baseline(cookie);state.edit().putLong(k,start).apply();KeepAliveService.notificationStatus="Aktif · siap menerima pesan";return;}
             long cursor=state.getLong(k,0);
@@ -90,7 +93,9 @@ final class RoomNotifier {
         RemoteInput input=new RemoteInput.Builder(REPLY).setLabel("Balas pesan").build();
         Notification.Action action=new Notification.Action.Builder(android.R.drawable.ic_menu_send,"Balas",rp).addRemoteInput(input).build();
         Notification publicNotice=new Notification.Builder(context,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_email).setContentTitle("ARA Muse Studio").setContentText("Pesan baru di Obrolan").build();
-        Notification n=new Notification.Builder(context,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_email).setContentTitle(clip(name,80)).setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text)).setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicNotice).setContentIntent(open(thread)).setAutoCancel(true).addAction(action).build();
+        ArrayDeque<String> history=snippets.computeIfAbsent(thread,k->new ArrayDeque<>());
+        history.addLast(clip(name,40)+" · "+clip(text,150));while(history.size()>4)history.removeFirst();
+        Notification n=new Notification.Builder(context,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_email).setContentTitle(clip(name,80)).setContentText(text).setStyle(new Notification.BigTextStyle().bigText(String.join("\n",history))).setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicNotice).setContentIntent(open(thread)).setAutoCancel(true).addAction(action).build();
         context.getSystemService(NotificationManager.class).notify("room:"+thread,42,n);
     }
     private android.net.Uri UriFor(String thread,String message){return new android.net.Uri.Builder().scheme("ara-muse").authority("reply").appendPath(thread).appendPath(message).build();}
@@ -107,3 +112,4 @@ final class RoomNotifier {
     }
     void close(){closed=true;worker.shutdownNow();}
 }
+

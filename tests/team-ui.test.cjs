@@ -12,7 +12,7 @@ vm.runInNewContext(fs.readFileSync('app/src/main/assets/team.js','utf8'),s);
 d.accounts=agents.map((a,i)=>({id:'profile'+i,label:a.name,cookie:true}));s.window.renderNative({...d,tab:'team'});
 let click=k=>doc.click({target:{closest:()=>({dataset:{team:k}})}}),reply=r=>s.window.teamReply(messages.at(-1).rid,'',r),wait=()=>new Promise(r=>setImmediate(r));
 (async()=>{
- click('check');reply({owner:'owner',items:agents});await wait();assert.match(txt('content'),/rapatrol/);
+ click('check');reply({owner:'owner',items:agents,health:agents.map(a=>({...a,last_checked_at:new Date().toISOString()}))});await wait();assert.match(txt('content'),/rapatrol/);
  click('wake');click('ok');await wait();assert.equal(messages.at(-1).links.length,9);
  click('group');click('ok');reply({items:[]});await wait();assert.equal(messages.at(-1).members.length,9);reply({thread});await wait();
  click('new');for(const [id,value] of [['teamTitle','<b>'],['teamBrief','Contoh']])doc.input({target:{id,value}});

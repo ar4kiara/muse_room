@@ -14,7 +14,7 @@ final class TeamRoom {
         try{
             c.setInstanceFollowRedirects(false);c.setUseCaches(false);c.setConnectTimeout(10000);c.setReadTimeout(18000);
             c.setRequestProperty("Cookie",cookie);c.setRequestProperty("Origin",ROOM);
-            c.setRequestProperty("User-Agent","ARA-Muse-Studio/0.6.0 Android Room");
+            c.setRequestProperty("User-Agent","ARA-Muse-Studio/0.6.1 Android Room");
             c.setRequestProperty("Accept","application/json");
             if(body!=null){
                 c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");
@@ -31,6 +31,15 @@ final class TeamRoom {
             }
         }finally{c.disconnect();}
     }
+    static String invite(String cookie,String owner,String agent)throws Exception{
+        JSONObject me=http(cookie,"me",null,"").getJSONObject("principal");
+        if(!"owner".equals(me.getString("kind"))||!owner.equals(me.getString("id")))throw new IOException("Owner berubah");
+        JSONObject invitation=http(cookie,"pairings",new JSONObject().put("principal_id",agent),"").getJSONObject("pairing");
+        String link=invitation.getString("url");
+        if(!link.startsWith(ROOM+"/#agent-invite="))throw new IOException("Undangan tidak dikenal");
+        return "Hubungkan Muse ini ke AgentPeerChat milik saya dengan undangan pribadi "+link+
+            " . Pastikan ID agent "+agent+". Ikuti instruksi instalasi resmi Room, gunakan profil persisten, aktifkan penerimaan otomatis dan periksa /me serta /inbox. Jangan bagikan kunci atau undangan. Laporkan jika penerima belum berjalan.";
+    }
     static JSONObject call(String cookie,JSONObject j)throws Exception{
         String op=j.getString("op"),tid=j.optString("thread"),key=j.optString("key");
         long after=Math.max(0,j.optLong("after"));
@@ -42,6 +51,15 @@ final class TeamRoom {
             return d;
         }
         if(!me.getString("id").equals(j.optString("owner")))throw new IOException("Owner berubah. Periksa ulang tim.");
+        if("createAgent".equals(op)){
+            String name=j.getString("name").trim();
+            if(name.isEmpty()||name.length()>60||name.matches(".*[\\p{Cntrl}].*"))throw new IOException("Nama agent tidak valid");
+            JSONArray people=http(cookie,"principals",null,"").getJSONArray("items");
+            for(int i=0;i<people.length();i++)if(name.equalsIgnoreCase(people.getJSONObject(i).optString("name").trim()))throw new IOException("Nama sudah terdaftar. Perbarui daftar.");
+            // Return identity only. Never forward the bootstrap token to the UI or chat.
+            JSONObject person=http(cookie,"agents",new JSONObject().put("name",name),"").getJSONObject("principal");
+            return new JSONObject().put("id",person.getString("id")).put("name",person.getString("name"));
+        }
         if("groups".equals(op))return http(cookie,"threads?limit=30&after="+after,null,"");
         if("group".equals(op))return http(cookie,"threads",new JSONObject().put("kind","group").put("title",j.getString("title")).put("members",j.getJSONArray("members")),"");
         if(!tid.matches("thr_[A-Za-z0-9_-]{1,76}"))throw new IOException("ID grup tidak valid");
