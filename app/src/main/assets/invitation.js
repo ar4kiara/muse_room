@@ -1,4 +1,4 @@
-// Evaluated only on the selected profile after the owner confirms its private chat.
+// Runs on the selected Muse profile only. Bulk mode uses the root page in an isolated session.
 (function invitation(mode,text,expected){
  if(location.origin!=='https://muse.ai'||location.href!==expected||document.hidden)return 'changed';
  const visible=e=>e&&e.getClientRects().length>0&&!e.closest('[hidden],[aria-hidden=true],[inert]');

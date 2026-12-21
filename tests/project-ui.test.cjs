@@ -12,7 +12,7 @@ vm.runInNewContext(fs.readFileSync('app/src/main/assets/team.js','utf8'),s);
 d.accounts=agents.map((a,i)=>({id:'profile'+i,label:a.name,cookie:true}));s.window.renderNative({...d,tab:'team'});
 let click=k=>doc.click({target:{closest:()=>({dataset:{team:k}})}}),reply=r=>s.window.teamReply(messages.at(-1).rid,'',r),wait=()=>new Promise(r=>setImmediate(r));
 (async()=>{
- d.nativeProjects=true;d.accounts[2].agentId=agents[2].id;d.accounts[0].agentId=agents[0].id;
+ d.nativeProjects=true;d.accounts[3].agentId=agents[3].id;d.accounts[2].agentId=agents[2].id;d.accounts[0].agentId=agents[0].id;
  s.window.renderNative({...d,tab:'team'});
  click('check');
  const old={id:'agt_unused',name:'ARA-MUSE-01',active:1,kind:'agent'};
@@ -20,8 +20,15 @@ let click=k=>doc.click({target:{closest:()=>({dataset:{team:k}})}}),reply=r=>s.w
  assert.equal(messages.at(-1).op,'snapshots');reply({projects:[],running:true});await wait();
  assert.match(txt('content'),/Arsip agent \(1\)/);assert.match(txt('content'),/Penerima belum terverifikasi/);
  assert.match(txt('content'),/2 anggota dipilih/);
- click('inviteMissing');click('ok');await wait();
- assert.equal(messages.at(-1).action,'inviteAgents');assert.deepEqual(messages.at(-1).agents,['agt_2']);
+ click('inviteMissing');
+ reply({owner:'owner',items:agents,health:[{...agents[0],last_sent_at:'2026-12-19'},agents[2],agents[3]]});await wait();
+ assert.equal(messages.at(-1).op,'batchInvite');assert.equal(messages.at(-1).agent,'agt_2');
+ reply({status:'pending',reason:'menunggu'});await wait();assert.equal(messages.at(-1).agent,'agt_3');
+ reply({status:'failed',reason:'Ada draf di Muse'});await wait();
+ assert.match(txt('content'),/1 gagal/);assert.match(txt('content'),/1 menunggu/);
+ assert.doesNotMatch(txt('content'),/1 berhasil/);
+ click('inviteMissing');reply({owner:'owner',items:agents,health:[{...agents[2],last_checked_at:'2026-12-21'}]});await wait();
+ assert.match(txt('content'),/1 berhasil/);assert.equal(messages.filter(m=>m.op==='batchInvite').length,2);
  doc.input({target:{id:'agentName',value:'Sora'}});click('addAgent');click('ok');
  assert.equal(messages.at(-1).op,'createAgent');assert.equal(messages.at(-1).name,'Sora');
  reply({name:'Sora',id:'agt_new'});await wait();reply({owner:'owner',items:agents,health:agents.slice(0,2).map(a=>({...a,last_checked_at:new Date().toISOString()}))});await wait();reply({projects:[],running:true});await wait();

@@ -157,6 +157,62 @@ window.TeamUI=(()=>{
  }
  let focus='',newName='';
 
+ const batchKey=()=>storeKey+'.invites.'+owner;
+ let batch=[],sending=false,checking=false;
+ const saveBatch=()=>localStorage.setItem(batchKey(),JSON.stringify(batch));
+ const activeInvite=id=>batch.some(x=>x.id===id&&['pending','sending','queued'].includes(x.status));
+ const observed=h=>h&&(h.notification?.state==='connected'||h.last_checked_at||h.last_ack_at||h.last_sent_at);
+ function recordEvidence(items){
+  for(const x of batch){
+   if(!['pending','timeout'].includes(x.status))continue;
+   const h=items.find(h=>h.id===x.id);
+   if(observed(h)){
+    x.status='success';x.reason=h.last_sent_at?'Room mencatat pesan agent':h.last_ack_at?'Room mencatat penerimaan pesan':h.last_checked_at?'Room mencatat pemeriksaan inbox':'Penerima terhubung';
+   }else if(Date.now()-x.at>=600000){x.status='timeout';x.reason='Belum ada bukti setelah 10 menit. Periksa Muse.'}
+  }
+  saveBatch()
+ }
+ const batchLabels={queued:'Antre',sending:'Mengirim',pending:'Menunggu',success:'Berhasil',failed:'Gagal',skipped:'Dilewati',timeout:'Belum terverifikasi'};
+ function reportBatch(){
+  if(!batch.length)return '';
+  const counts=Object.keys(batchLabels).map(k=>[k,batch.filter(x=>x.status===k).length]).filter(x=>x[1]);
+  return '<div class="card"><h2>Hasil undangan</h2><b>'+counts.map(([k,n])=>n+' '+batchLabels[k].toLowerCase()).join(' · ')+'</b>'+
+   batch.map(x=>'<div class="line-row"><div class="grow"><b>'+E(x.name)+'</b><br><small>'+E(x.reason)+'</small></div>'+E(batchLabels[x.status])+'</div>').join('')+
+   '<p>Berhasil berarti Room mendeteksi aktivitas penerima. Pemeriksaan tiap 30 detik hingga 10 menit. Gunakan Perbarui untuk mengecek lagi.</p></div>';
+ }
+ async function checkBatch(){
+  if(sending||checking||busy||!owner||!batch.some(x=>x.status==='pending'))return;
+  checking=true;
+  try{
+   const d=await api('directory');
+   if(d.owner!==owner)return;
+   health=d.health||[];recordEvidence(health);
+  }catch(e){recordEvidence([])}
+  finally{checking=false;if(view==='members'&&!confirm&&!busy&&!document.activeElement?.matches?.('#team input,#team select'))draw()}
+ }
+ async function inviteMissing(){
+  if(sending||checking)return;
+  sending=true;
+  try{
+   const d=await api('directory');
+   if(d.owner!==owner||!Array.isArray(d.health))throw Error('Periksa sesi Owner dan data penerima Room.');
+   health=d.health;recordEvidence(health);
+   const targets=dir.filter(a=>visibleAgent(a)&&profile(a.id)&&!ready(a.id)&&receiver(a.id)&&!activeInvite(a.id)&&d.items.some(b=>b.id===a.id&&Number(b.active)===1&&b.kind==='agent'));
+   if(!targets.length){note='Tidak ada pasangan baru yang perlu diundang.';return}
+   const rows=targets.map(a=>({id:a.id,name:a.name,profile:profile(a.id).id,status:'queued',reason:'',at:Date.now()}));
+   batch=[...rows,...batch.filter(x=>!rows.some(y=>x.id===y.id))];saveBatch();draw();
+   for(const x of rows){
+    if(tab!=='team'||document.hidden){x.status='skipped';x.reason='Tim ditutup';continue}
+    if(profile(x.id)?.id!==x.profile||!profile(x.id).cookie||profile(x.id).expired){x.status='failed';x.reason='Cek login dan pasangan profil';continue}
+    x.status='sending';x.at=Date.now();saveBatch();draw();
+    try{const r=await api('batchInvite',{owner,agent:x.id,profile:x.profile});x.status=r.status;x.reason=r.reason}
+    catch(e){x.status='pending';x.reason='Status kirim belum pasti. Menunggu Room.'}
+    saveBatch();draw();
+   }
+   saveBatch();note='Antrean selesai. Hasil diperbarui dari Room.';
+  }finally{sending=false}
+ }
+ setInterval(checkBatch,30000);
  async function directory(){
   const d=await api('directory');
   if(!d.owner||!Array.isArray(d.items))throw Error('Direktori Room tidak lengkap.');
@@ -164,6 +220,12 @@ window.TeamUI=(()=>{
    const saved=JSON.parse(localStorage.getItem(storeKey+d.owner)||'{}');
    projects=saved.projects||[];selected=saved.selected||projects[0]?.id||'';slots=saved.slots||{};owner=d.owner;confirm='';brief='';title='';
   }
+  batch=JSON.parse(localStorage.getItem(batchKey())||'[]');
+  for(const x of batch){
+   if(x.status==='sending')x.status='pending';
+   if(x.status==='queued'){x.status='skipped';x.reason='Antrean terputus'}
+  }
+  recordEvidence(d.health||[]);
   dir=d.items.filter(a=>a.kind==='agent'&&Number(a.active)===1);
   health=d.health||[];
   const choices=P.match(data.accounts,dir);
@@ -190,9 +252,9 @@ window.TeamUI=(()=>{
  const stages=['Koordinasi','Riset','Rancangan','Implementasi','Validasi','Rilis','Integrasi'];
  const labels={ready:'Antre',sending:'Verifikasi kiriman',waiting:'Menunggu jawaban',blocked:'Kendala',done:'Hasil masuk'};
  function members(){
-  return '<div class="card"><h2>Tambah agent Room</h2><p>Untuk agent baru saja. Jika sudah terdaftar, pilih dari daftar profil di bawah.</p><input id="agentName" maxlength="60" aria-label="Nama agent baru" placeholder="Nama agent baru" value="'+E(newName)+'">'+btn('addAgent','+ Tambah agent',true)+'</div><div class="card"><h2>Profil AMS → Agent Room</h2><p>Periksa pasangan yang disarankan. Pemetaan menggunakan agent yang sudah terdaftar. Ganti tautan lama di menu Akun.</p>'+
+  return reportBatch()+'<div class="card"><h2>Tambah agent Room</h2><p>Untuk agent baru saja. Jika sudah terdaftar, pilih dari daftar profil di bawah.</p><input id="agentName" maxlength="60" aria-label="Nama agent baru" placeholder="Nama agent baru" value="'+E(newName)+'">'+btn('addAgent','+ Tambah agent',true)+'</div><div class="card"><h2>Profil AMS → Agent Room</h2><p>Periksa pasangan yang disarankan. Pemetaan menggunakan agent yang sudah terdaftar. Ganti tautan lama di menu Akun.</p>'+
    data.accounts.map(r=>'<div class="line-row"><div class="grow"><b>'+E(r.label)+'</b><br><small>'+(!r.cookie||r.expired?'Periksa login':r.autoEnabled?E(r.autoStatus):'Wake nonaktif')+'</small></div><select aria-label="Agent untuk '+E(r.label)+'" data-link="'+E(r.id)+'" '+(r.agentId?'disabled':'')+'>'+names(links[r.id])+'</select></div>').join('')+
-   '<div class="teamActions">'+btn('map','Hubungkan semua',true)+btn('wake','Hubungkan + Auto Wake')+btn('off','Matikan semua Wake')+btn('inviteMissing','Undang yang belum terhubung')+'</div><p>Wake memeriksa satu profil tiap 30 detik. Sesi Muse dan penerima Room harus sudah disiapkan.</p></div>'+
+   '<div class="teamActions">'+btn('map','Hubungkan semua',true)+btn('wake','Hubungkan + Auto Wake')+btn('off','Matikan semua Wake')+btn('inviteMissing','Undang yang belum terhubung',true)+'</div><p>Sekali ketuk langsung mengirim undangan pribadi ke profil yang sudah dipasangkan dan belum ada aktivitas Room. Periksa pasangan sebelum menekan tombol. Tetap di Tim selama pengiriman.</p><p>Wake memeriksa satu profil tiap 30 detik. Sesi Muse dan penerima Room harus sudah disiapkan.</p></div>'+
    '<div class="card"><h2>Anggota & jabatan</h2><p>Pilih satu koordinator. Nama panggilan dan arsip berlaku di Tim untuk proyek baru. ID Room tetap. Agent tanpa riwayat inbox atau pesan tidak dicentang otomatis.</p>'+
    dir.filter(visibleAgent).map(a=>{
     const s=slots[a.id],h=receiver(a.id),q=quota(a.id),r=profile(a.id);
@@ -255,7 +317,7 @@ window.TeamUI=(()=>{
  }
  const ask=(text,fn)=>{confirm={text,fn};draw()};
  function act(b){
-  if(busy)return;
+  if(busy||checking)return;
   const k=b.dataset.team;
   if(confirm){
    if(k==='ok'){const f=confirm.fn;confirm='';run(f)}
@@ -276,7 +338,8 @@ window.TeamUI=(()=>{
     await api('createAgent',{owner,name});newName='';await directory();note='Agent '+name+' dibuat. Pasangkan ke profil dan simpan sebelum mengundang.';
    });return
   }
-  if(k==='invite'||k==='inviteMissing'){
+  if(k==='inviteMissing'){run(inviteMissing);return}
+  if(k==='invite'){
    const targets=dir.filter(a=>visibleAgent(a)&&profile(a.id)&&(k==='invite'?a.id===b.dataset.id:!ready(a.id)&&!!receiver(a.id)));
    if(!targets.length){error='Belum ada profil yang bisa diundang. Simpan pasangan dan perbarui status penerima.';draw();return}
    ask('Buka profil untuk '+targets.map(a=>a.name).join(', ')+'? Periksa chat pribadi sebelum menekan Kirim di tiap profil.',()=>send({action:'inviteAgents',owner,agents:targets.map(a=>a.id)}));return
