@@ -138,6 +138,14 @@ final class InvitationRunner {
         WebView web;
         String url;
         boolean armed=false;
+        String readyPath,loadIssue="";
+        String prepared;
+        boolean reloaded;
+        long readySince;
+        String path(String target){
+            if(target==null||!target.startsWith(MUSE+"/"))return "";
+            return Uri.parse(target).getEncodedPath();
+        }
         final long started=SystemClock.elapsedRealtime();
         Attempt(JSONObject r){row=r;profile=r.optString("slot");}
         void start()throws Exception{
@@ -153,12 +161,18 @@ final class InvitationRunner {
             WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);
             web.setWebViewClient(new WebViewClient(){
                 @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest q){return q.isForMainFrame()&&!MUSE.equals(q.getUrl().getScheme()+"://"+q.getUrl().getEncodedAuthority());}
+                @Override public void onReceivedError(WebView v,WebResourceRequest q,WebResourceError e){
+                    if(q.isForMainFrame())loadIssue="Koneksi ke Muse gagal ("+e.getErrorCode()+")";
+                }
+                @Override public void onReceivedHttpError(WebView v,WebResourceRequest q,WebResourceResponse r){
+                    if(q.isForMainFrame())loadIssue="Muse merespons HTTP "+r.getStatusCode();
+                }
                 @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail d){end("failed","WebView berhenti");return true;}
             });
             int exact=View.MeasureSpec.EXACTLY;
             web.measure(View.MeasureSpec.makeMeasureSpec(1080,exact),View.MeasureSpec.makeMeasureSpec(1920,exact));web.layout(0,0,1080,1920);
             web.onResume();web.resumeTimers();web.loadUrl(MUSE+"/");
-            ui.postDelayed(()->probe(0),3000);ui.postDelayed(()->end("failed","Waktu muat Muse habis"),90000);
+            ui.postDelayed(()->probe(),1500);ui.postDelayed(()->end("failed","Waktu muat Muse habis"),120000);
         }
         void end(String status,String why){
             if(closed||attempt!=this)return;
@@ -176,33 +190,64 @@ final class InvitationRunner {
             end("failed","Sesi berpindah saat menyiapkan pesan");return false;
         }
         String js(String op,String text){return script+"("+JSONObject.quote(op)+","+JSONObject.quote(text)+","+JSONObject.quote(url)+",true)";}
-        void probe(int n){
+        void waitForPage(String reason){
+            long elapsed=SystemClock.elapsedRealtime()-started;
+            if(elapsed>=60000){end("failed",loadIssue.isEmpty()?reason:loadIssue);return;}
+            if(!reloaded&&elapsed>=22000&&prepared==null&&
+                (path(web.getUrl()).isEmpty()||loadIssue.startsWith("Koneksi"))){
+                reloaded=true;readyPath=null;loadIssue="";
+                web.loadUrl(MUSE+"/");
+            }
+            ui.postDelayed(this::probe,1000);
+        }
+        void probe(){
             if(closed||attempt!=this)return;
-            String current=web.getUrl();
-            if(current==null||!current.startsWith(MUSE+"/")||!current.equals(url)){
-                url=current;
-                if(n<20)ui.postDelayed(()->probe(n+1),1000);else end("failed","Halaman belum stabil. Periksa login Muse.");
-                return;
+            url=web.getUrl();
+            String route=path(url);
+            if(route.isEmpty()){
+                readyPath=null;waitForPage("Muse belum terbuka. Periksa jaringan atau buka profil.");return;
             }
             if(!valid())return;
             web.evaluateJavascript(js("check",""),result->{
                 if(closed||attempt!=this)return;
-                if("\"occupied\"".equals(result)){end("failed","Draf lama atau belum terkirim. Periksa Muse.");return;}
                 if(!"\"ready\"".equals(result)){
-                    if(n<20)ui.postDelayed(()->probe(n+1),1000);
-                    else end("failed","Kolom chat belum siap atau bukan halaman pribadi");
+                    readyPath=null;
+                    if("\"occupied\"".equals(result)){end("failed","Ada draf. Periksa dan kosongkan draf undangan lama di Muse.");return;}
+                    if("\"login\"".equals(result)&&SystemClock.elapsedRealtime()-started>=12000){
+                        end("failed","Halaman login Muse terdeteksi. Masuk kembali di profil ini.");return;
+                    }
+                    waitForPage("\"changed\"".equals(result)?"Halaman berubah atau bukan chat pribadi. Buka chat pribadi di profil.":"Kolom chat Muse belum siap setelah 60 detik");
                     return;
                 }
+                loadIssue="";
+                if(!route.equals(readyPath)){
+                    readyPath=route;readySince=SystemClock.elapsedRealtime();
+                    waitForPage("Chat Muse masih berpindah halaman");return;
+                }
+                if(SystemClock.elapsedRealtime()-readySince<900){waitForPage("Chat masih dimuat");return;}
+                if(prepared!=null){fill();return;}
                 String session=cast?"":WakePilot.cookies("ara_room_v1",TeamRoom.ROOM);
                 worker.execute(()->{
                     try{
                         String prompt=cast?Broadcast.prefs(app).getString("text",""):TeamRoom.invite(session,owner,row.getString("id"));
-                        ui.post(()->{if(valid())web.evaluateJavascript(js("fill",prompt),x->{
-                            if(!"\"filled\"".equals(x)){end("failed","Isian pesan tidak cocok. Periksa draf.");return;}
-                            ui.postDelayed(()->send(prompt,0),800);
-                        });});
+                        ui.post(()->{if(!closed&&attempt==this){prepared=prompt;fill();}});
                     }catch(Exception e){ui.post(()->end("failed","Pembuatan undangan gagal. Periksa login Owner."));}
                 });
+            });
+        }
+        void fill(){
+            String current=web.getUrl();
+            if(!url.equals(current)){
+                readyPath=null;waitForPage("Halaman berpindah sebelum pengisian");return;
+            }
+            if(!valid())return;
+            web.evaluateJavascript(js("fill",prepared),x->{
+                if(closed||attempt!=this)return;
+                if("\"changed\"".equals(x)||"\"loading\"".equals(x)||"\"ambiguous\"".equals(x)){
+                    readyPath=null;waitForPage("Kolom berubah sebelum pengisian");return;
+                }
+                if(!"\"filled\"".equals(x)){end("failed","Isian pesan tidak cocok. Periksa draf.");return;}
+                ui.postDelayed(()->send(prepared,0),800);
             });
         }
         void confirmChat(String prompt,int n){
@@ -217,6 +262,9 @@ final class InvitationRunner {
             });
         }
         void send(String prompt,int n){
+            if(closed||attempt!=this)return;
+            String current=web.getUrl();
+            if(!path(url).isEmpty()&&path(url).equals(path(current)))url=current;
             if(!valid())return;
             try{row.put("at",System.currentTimeMillis());}catch(JSONException ignored){}
             mark(row,"pending","Memeriksa tombol Kirim");
@@ -226,10 +274,10 @@ final class InvitationRunner {
                 if(closed||attempt!=this)return;
                 if("\"clicked\"".equals(x)||x==null||"null".equals(x)){if(cast)ui.postDelayed(()->confirmChat(prompt,0),1800);else ui.postDelayed(()->end("pending",""),6500);return;}
                 armed=false;mark(row,"sending","Menunggu tombol Kirim");save();
-                if(n<12&&("\"disabled\"".equals(x)||"\"missing\"".equals(x))){
+                if(n<30&&("\"disabled\"".equals(x)||"\"missing\"".equals(x))){
                     ui.postDelayed(()->send(prompt,n+1),750);return;
                 }
-                end("failed","\"disabled\"".equals(x)?"Tombol Kirim masih nonaktif":"\"missing\"".equals(x)?"Tombol Kirim tidak ditemukan":"Kolom atau isi draf berubah. Periksa Muse.");
+                end("failed","\"disabled\"".equals(x)?"Tombol Kirim masih nonaktif":"\"missing\"".equals(x)?"Tombol Kirim tidak dikenali setelah 23 detik. Cek draf di profil.":"Kolom atau isi draf berubah. Periksa Muse.");
             });
         }
     }

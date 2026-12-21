@@ -166,7 +166,8 @@ window.TeamUI=(()=>{
   if(!batch.length)return '';
   const counts=Object.keys(batchLabels).map(k=>[k,batch.filter(x=>x.status===k).length]).filter(x=>x[1]);
   return '<div class="card"><h2>Hasil undangan</h2><b>'+counts.map(([k,n])=>n+' '+batchLabels[k].toLowerCase()).join(' · ')+'</b>'+
-   batch.map(x=>'<div class="line-row"><div class="grow"><b>'+E(x.name)+'</b><br><small>'+E(x.reason)+'</small></div>'+E(batchLabels[x.status])+'</div>').join('')+
+   batch.map(x=>'<div class="line-row"><div class="grow"><b>'+E(x.name)+'</b><br><small>'+E(x.reason)+'</small>'+(['failed','timeout'].includes(x.status)&&data.accounts.some(a=>a.id===x.profile)?'<br><button class="secondary" data-action="open" data-id="'+E(x.profile)+'">Buka Muse</button>':'')+'</div>'+E(batchLabels[x.status])+'</div>').join('')+
+   (!sending&&batch.some(x=>x.status==='failed')?btn('retryInvites','Ulangi yang gagal'):'')+
    '<p>Berhasil berarti Room mendeteksi aktivitas penerima. Pemeriksaan tiap 30 detik hingga 10 menit. Notifikasi dikirim saat antrean selesai.</p></div>';
  }
  async function checkBatch(){
@@ -175,13 +176,13 @@ window.TeamUI=(()=>{
   try{updateInvites(await api('inviteStatus',{owner}));if(!confirm&&!document.activeElement?.matches?.('#team input,#team select'))draw()}
   catch(e){error=e.message}finally{checking=false}
  }
- async function inviteMissing(){
+ async function inviteMissing(retry=false){
   if(sending||checking)return;
   const d=await api('directory');
   if(d.owner!==owner||!Array.isArray(d.health))throw Error('Periksa sesi Owner dan data penerima Room.');
   health=d.health;updateInvites(d.invitations);
   if(sending){note='Antrean masih berjalan.';return}
-  const targets=dir.filter(a=>visibleAgent(a)&&profile(a.id)&&!ready(a.id)&&receiver(a.id)&&d.items.some(b=>b.id===a.id&&Number(b.active)===1&&b.kind==='agent'));
+  const targets=dir.filter(a=>visibleAgent(a)&&profile(a.id)&&(!retry||batch.some(x=>x.id===a.id&&x.profile===profile(a.id).id&&x.status==='failed'))&&!ready(a.id)&&receiver(a.id)&&d.items.some(b=>b.id===a.id&&Number(b.active)===1&&b.kind==='agent'));
   if(!targets.length){note='Tidak ada pasangan baru yang perlu diundang.';return}
   const items=targets.map(a=>({id:a.id,name:a.name,profile:profile(a.id).id}));
   updateInvites(await api('startInvitations',{owner,items}));
@@ -309,6 +310,7 @@ window.TeamUI=(()=>{
     await api('createAgent',{owner,name});newName='';await directory();note='Agent '+name+' dibuat. Pasangkan ke profil dan simpan sebelum mengundang.';
    });return
   }
+  if(k==='retryInvites'){run(()=>inviteMissing(true));return}
   if(k==='inviteMissing'){run(inviteMissing);return}
   if(k==='invite'){
    const targets=dir.filter(a=>visibleAgent(a)&&profile(a.id)&&(k==='invite'?a.id===b.dataset.id:!ready(a.id)&&!!receiver(a.id)));

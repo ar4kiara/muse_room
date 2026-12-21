@@ -14,7 +14,7 @@ final class TeamRoom {
         try{
             c.setInstanceFollowRedirects(false);c.setUseCaches(false);c.setConnectTimeout(10000);c.setReadTimeout(18000);
             c.setRequestProperty("Cookie",cookie);c.setRequestProperty("Origin",ROOM);
-            c.setRequestProperty("User-Agent","ARA-Muse-Studio/0.7.0 Android Room");
+            c.setRequestProperty("User-Agent","ARA-Muse-Studio/0.7.1 Android Room");
             c.setRequestProperty("Accept","application/json");
             if(body!=null){
                 c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");
