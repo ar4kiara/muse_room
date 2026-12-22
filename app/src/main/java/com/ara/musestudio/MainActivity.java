@@ -374,9 +374,9 @@ public class MainActivity extends Activity {
             if(!m.areNotificationsEnabled())return;
             String channel="desk_results";
             m.createNotificationChannel(new NotificationChannel(channel,"Pekerjaan tim",NotificationManager.IMPORTANCE_HIGH));
-            Intent i=new Intent(this,MainActivity.class).putExtra("deskResult",true).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            Intent i=new Intent(this,MainActivity.class).putExtra("deskResult",true).putExtra("deskChat","chat".equals(kind)).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
             PendingIntent p=PendingIntent.getActivity(this,918,i,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-            String title="done".equals(kind)?"Hasil tim sudah tersedia":"permission".equals(kind)?"Koordinator meminta persetujuan":"Tim melaporkan kendala";
+            String title="sync".equals(kind)?"Pemetaan tim selesai":"chat".equals(kind)?"Balasan koordinator tersedia":"done".equals(kind)?"Hasil tim sudah tersedia":"permission".equals(kind)?"Koordinator meminta persetujuan":"Tim melaporkan kendala";
             m.notify("ams-"+key,918,new Notification.Builder(this,channel).setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentTitle(title).setContentText("Ketuk untuk melihat pekerjaan di AMS.").setAutoCancel(true).setContentIntent(p).build());
         }catch(RuntimeException ignored){}
@@ -423,7 +423,7 @@ public class MainActivity extends Activity {
                 script=asset("desk-read.js")+"("+JSONObject.quote(key)+")";
             }else{
                 String prompt=j.optString("text");
-                if(!("check".equals(op)||"fill".equals(op)||"send".equals(op))||prompt.length()>6500||!prompt.startsWith("AMS-"+key))return;
+                if(!("check".equals(op)||"fill".equals(op)||"send".equals(op))||prompt.length()>10000||!prompt.startsWith("AMS-"+key))return;
                 if(!resumed||!"home".equals(screen)||InvitationRunner.active(this)){deskReply(token,"'busy'");return;}
                 script=asset("invitation.js")+"("+JSONObject.quote(op)+","+JSONObject.quote(prompt)+","+JSONObject.quote(url)+",true)";
                 if(deskHasFile&&"send".equals(op)){
@@ -965,7 +965,7 @@ case "syncAllQuotas":startQuotas(true);break;case "syncQuota":if(a!=null){WebVie
     private void webAction(String action){if(muse==null)return;String url=muse.getUrl();if(url==null||!MUSE_ORIGIN.equals(origin(Uri.parse(url)))){notifyUser("Buka Muse dan selesaikan login terlebih dahulu.");return;}String script="window.araMuseAction && window.araMuseAction("+JSONObject.quote(action)+")";muse.evaluateJavascript(script,res->{if(!"true".equals(res)&&!"approval".equals(action))notifyUser("Pintasan belum tersedia di halaman ini.");});}
     private void createChannels(){NotificationManager n=(NotificationManager)getSystemService(NOTIFICATION_SERVICE);n.createNotificationChannel(new NotificationChannel("messages","Pesan Muse",NotificationManager.IMPORTANCE_DEFAULT));n.createNotificationChannel(new NotificationChannel("approvals","Persetujuan Muse",NotificationManager.IMPORTANCE_HIGH));n.createNotificationChannel(new NotificationChannel("decisions","Keputusan Muse",NotificationManager.IMPORTANCE_HIGH));PendingMonitor.createChannel(this);}
     private void alertAccount(JSONObject a,String channel,String text){if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return;try{String id=a.optString("id");Intent i=new Intent(this,MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra("accountId",id).putExtra("approval","approvals".equals(channel)).putExtra("decision","decisions".equals(channel));PendingIntent pi=PendingIntent.getActivity(this,(id+channel).hashCode(),i,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);Notification n=new Notification.Builder(this,channel).setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(a.optString("label")).setContentText(text).setContentIntent(pi).setAutoCancel(true).build();((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).notify((id+channel).hashCode(),n);}catch(Exception ignored){}}
-    private void handleIntent(Intent i){if(i==null)return;if(i.getBooleanExtra("deskResult",false)){i.removeExtra("deskResult");showHome("jobs");return;}
+    private void handleIntent(Intent i){if(i==null)return;if(i.getBooleanExtra("deskResult",false)){i.removeExtra("deskResult");showHome(i.getBooleanExtra("deskChat",false)?"chat":"jobs");return;}
         if(i.getBooleanExtra("castReport",false)){i.removeExtra("castReport");showHome("broadcast");return;}
         if(i.getBooleanExtra("inviteReport",false)){i.removeExtra("inviteReport");projectFocus="invites";showHome("team");return;}String project=i.getStringExtra("projectId");
         if(project!=null&&project.matches("[a-z0-9]{18}")){projectFocus=project;i.removeExtra("projectId");showHome("team");return;}if(i.getBooleanExtra("quotaReview",false)){i.removeExtra("quotaReview");showHome("accounts");return;}if(i.getBooleanExtra("pendingReview",false)){i.removeExtra("pendingReview");showHome("approval");return;}String thread=i.getStringExtra("roomThread");if(thread!=null&&thread.matches("thr_[A-Za-z0-9_-]{1,100}")){i.removeExtra("roomThread");showRoom();if(room!=null)room.loadUrl(ROOM+"/#thread="+thread);return;}if(i.getBooleanExtra("stopKeepAlive",false)){i.removeExtra("stopKeepAlive");stopKeep();}String id=i.getStringExtra("accountId");if(id!=null){JSONObject a=find(id);i.removeExtra("accountId");if(a!=null){if(i.getBooleanExtra("decision",false))reviewMuse(a,"decision");else if(i.getBooleanExtra("approval",false))reviewMuse(a,"approval");else openMuse(a);}}}
