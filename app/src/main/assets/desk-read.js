@@ -12,5 +12,6 @@
   const links=Array.from(n.querySelectorAll('a[href]')).filter(a=>a.href.startsWith('https://muse.ai/')&&a.href.length<2048).slice(0,5).map(a=>({name:(a.innerText||'Buka').slice(0,90),url:a.href}));
   reports.push({text:s.slice(0,40000),links});
  }
- return {seen,reports:reports.slice(-5)};
+ const permission=!!document.querySelector?.('[data-testid*="approval-request"],[data-testid*="pending-approval"],[data-testid*="approval-card"]');
+ return {seen,permission,reports:reports.slice(-5)};
 })

@@ -76,7 +76,7 @@ public class MainActivity extends Activity {
         if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},44);
         try{android.view.Display d=getWindowManager().getDefaultDisplay();android.view.Display.Mode current=d.getMode();android.view.Display.Mode best=current;for(android.view.Display.Mode m:d.getSupportedModes())if(m.getPhysicalWidth()==current.getPhysicalWidth()&&m.getPhysicalHeight()==current.getPhysicalHeight()&&m.getRefreshRate()>best.getRefreshRate())best=m;WindowManager.LayoutParams lp=getWindow().getAttributes();lp.preferredDisplayModeId=best.getModeId();getWindow().setAttributes(lp);}catch(Exception ignored){}
         collectLocal();
-        home=createHome();home.setBackgroundColor(0xfffaf4df);showHome("accounts");handleIntent(getIntent());
+        home=createHome();home.setBackgroundColor(0xfffaf4df);showHome("chat");handleIntent(getIntent());
     }
     private int dp(float d){return (int)(d*getResources().getDisplayMetrics().density+.5f);}
     private String profileName(String id){JSONObject a=find(id);return a==null?"muse_"+id:a.optString("webProfile","muse_"+id);}
@@ -92,7 +92,7 @@ public class MainActivity extends Activity {
         w.setBackgroundColor(BG);w.setWebChromeClient(new WebChromeClient(){
             @Override public void onProgressChanged(WebView v,int n){if(v==muse||v==room||popups.containsValue(v)){progress.setProgress(n);progress.setVisibility(n>0&&n<100?View.VISIBLE:View.GONE);}}
             @Override public boolean onShowFileChooser(WebView view,ValueCallback<Uri[]> cb,FileChooserParams params){
-                if(profile==null||(view!=muse&&view!=room&&!popups.containsValue(view)))return false;
+                if(view==home){if(!"home".equals(screen)||!(HOME+"/assets/dashboard.html").equals(view.getUrl()))return false;}else if(profile==null||(view!=muse&&view!=room&&!popups.containsValue(view)))return false;
                 finishFileChoice(null);
                 try{
                     Intent picker=params.createIntent();
@@ -365,6 +365,22 @@ public class MainActivity extends Activity {
     private void deskReply(String token,String result){
         if(home!=null)home.evaluateJavascript("window.Desk.receive("+JSONObject.quote(token)+","+result+")",null);
     }
+    private boolean deskHasFile=false;
+    private void taskNotice(JSONObject j){
+        String key=j.optString("key"), kind=j.optString("kind");
+        if(!key.matches("[A-F0-9]{12}"))return;
+        try{
+            NotificationManager m=getSystemService(NotificationManager.class);
+            if(!m.areNotificationsEnabled())return;
+            String channel="desk_results";
+            m.createNotificationChannel(new NotificationChannel(channel,"Pekerjaan tim",NotificationManager.IMPORTANCE_HIGH));
+            Intent i=new Intent(this,MainActivity.class).putExtra("deskResult",true).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            PendingIntent p=PendingIntent.getActivity(this,918,i,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+            String title="done".equals(kind)?"Hasil tim sudah tersedia":"permission".equals(kind)?"Koordinator meminta persetujuan":"Tim melaporkan kendala";
+            m.notify("ams-"+key,918,new Notification.Builder(this,channel).setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle(title).setContentText("Ketuk untuk melihat pekerjaan di AMS.").setAutoCancel(true).setContentIntent(p).build());
+        }catch(RuntimeException ignored){}
+    }
     private void deskCommand(JSONObject j) {
         String id=j.optString("id"), token=j.optString("token"), op=j.optString("op"), key=j.optString("key");
         if(!token.matches("[a-zA-Z0-9-]{1,80}")||!key.matches("[A-F0-9]{12}"))return;
@@ -374,7 +390,7 @@ public class MainActivity extends Activity {
             if("start".equals(op)){
                 if(InvitationRunner.active(this)){deskReply(token,"'busy'");return;}
                 closeDesk();
-                deskOwner=id;deskKey=key;
+                deskHasFile=false;deskOwner=id;deskKey=key;
                 WebView w=createBase(profileName(id));deskView=w;
                 w.setDownloadListener(null);
                 w.setWebViewClient(new WebViewClient(){
@@ -394,13 +410,26 @@ public class MainActivity extends Activity {
             String url=w.getUrl();
             if(url==null||!MUSE_ORIGIN.equals(origin(Uri.parse(url)))){deskReply(token,"'loading'");return;}
             String script;
-            if("read".equals(op)){
+            if("attach".equals(op)||"fileReady".equals(op)){
+                if(!resumed||!"home".equals(screen)){deskReply(token,"'busy'");return;}
+                String payload="null";
+                if("attach".equals(op)){
+                    JSONObject f=j.getJSONObject("attachment");
+                    if(deskHasFile||f.getString("bytes").length()>2800000||f.getString("name").length()>120){deskReply(token,"'error'");return;}
+                    payload=f.toString();deskHasFile=true;
+                }
+                script=asset("desk-file.js")+"("+JSONObject.quote(op)+","+payload+","+JSONObject.quote(key)+")";
+            }else if("read".equals(op)){
                 script=asset("desk-read.js")+"("+JSONObject.quote(key)+")";
             }else{
                 String prompt=j.optString("text");
                 if(!("check".equals(op)||"fill".equals(op)||"send".equals(op))||prompt.length()>6500||!prompt.startsWith("AMS-"+key))return;
                 if(!resumed||!"home".equals(screen)||InvitationRunner.active(this)){deskReply(token,"'busy'");return;}
                 script=asset("invitation.js")+"("+JSONObject.quote(op)+","+JSONObject.quote(prompt)+","+JSONObject.quote(url)+",true)";
+                if(deskHasFile&&"send".equals(op)){
+                    String guard=asset("desk-file.js")+"('fileReady',null,"+JSONObject.quote(key)+")";
+                    script=guard+"==='ready'?"+asset("desk-send.js")+"('send',"+JSONObject.quote(prompt)+","+JSONObject.quote(url)+",true):'draft'";
+                }
             }
             w.evaluateJavascript(script,result->{if(w==deskView)deskReply(token,result==null?"null":result);});
         }catch(Exception ex){deskReply(token,"'error'");}
@@ -627,6 +656,8 @@ public class MainActivity extends Activity {
         save();syncService();renderHome();notifyUser(list.length()+" profil dipetakan · "+count+" Auto Wake baru");
     }
     private void handleHome(String text){try{JSONObject j=new JSONObject(text);String action=j.optString("action");String id=j.optString("id");JSONObject a=find(id);switch(action){
+case "taskPermission":if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},44);break;
+case "taskNotice":taskNotice(j);break;
 case "desk":deskCommand(j);break;
 case "deskCopy":getSystemService(ClipboardManager.class).setPrimaryClip(android.content.ClipData.newPlainText("Hasil AMS",j.optString("text")));notifyUser("Hasil disalin");break;
 case "deskLink":{
@@ -711,7 +742,7 @@ case "syncAllQuotas":startQuotas(true);break;case "syncQuota":if(a!=null){WebVie
         return result.isEmpty()?null:result.toArray(new Uri[0]);
     }
     @Override protected void onActivityResult(int r,int c,Intent data){super.onActivityResult(r,c,data);if(r==SAVE_ROOM_ATTACHMENT){finishRoomSave(c,data);return;}if(r==PICK&&fileCallback!=null){try{finishFileChoice(selectedFiles(c,data,fileMultiple));}catch(Exception e){finishFileChoice(null);}}}
-    @Override public void onBackPressed(){if("muse".equals(screen)){if(muse!=null&&popups.containsKey(muse)){closePopup(muse);return;}if(muse!=null&&muse.canGoBack()){muse.goBack();return;}returnFromMuse();return;}if("room".equals(screen)){backFromRoom();return;}if(InvitationRunner.active(this)||ProjectRunner.any(this)||enabled("quotaBackground")||AutoProfiles.any(this)||roomNotifications||wakePilotEnabled()||(keepEnabled&&!pinned.isEmpty())){moveTaskToBack(true);return;}super.onBackPressed();}
+    @Override public void onBackPressed(){if("home".equals(screen)&&!"chat".equals(selectedTab)){showHome("chat");return;}if("muse".equals(screen)){if(muse!=null&&popups.containsKey(muse)){closePopup(muse);return;}if(muse!=null&&muse.canGoBack()){muse.goBack();return;}returnFromMuse();return;}if("room".equals(screen)){backFromRoom();return;}if(InvitationRunner.active(this)||ProjectRunner.any(this)||enabled("quotaBackground")||AutoProfiles.any(this)||roomNotifications||wakePilotEnabled()||(keepEnabled&&!pinned.isEmpty())){moveTaskToBack(true);return;}super.onBackPressed();}
     @Override protected void onPause(){super.onPause();resumed=false;stopQuotas();ui.removeCallbacks(tick);pauseCurrent();for(String id:warm.keySet())flushProfile(profileName(id));flushProfile("ara_room_v1");}
     @Override protected void onStop(){super.onStop();if(!keepEnabled||pinned.isEmpty()){KeepAliveService.setActivityVisible(false);return;}if(fileCallback!=null||(muse!=null&&popups.containsKey(muse)))return;for(String id:new ArrayList<>(pinned)){WebView w=warm.get(id);if(w==null)continue;String url=w.getUrl();if(url!=null&&MUSE_ORIGIN.equals(origin(Uri.parse(url)))){resumeUrls.put(id,url);KeepAliveService.rememberSlotUrl(id,url);}if(w==muse&&"muse".equals(screen))resumeMuseId=id;closeWarm(id);}KeepAliveService.setActivityVisible(false);}
     @Override protected void onResume(){super.onResume();resumed=true;QuotaSync.get(this).listener=()->{if(resumed&&"home".equals(screen))renderHome();};QuotaSync.get(this).background(false);KeepAliveService.setActivityVisible(true);syncService();if(keepEnabled)applyKeep();if(resumeMuseId!=null){String id=resumeMuseId;resumeMuseId=null;JSONObject a=find(id);if(a!=null&&"muse".equals(screen))openMuse(a);}ui.removeCallbacks(tick);ui.post(tick);if("home".equals(screen))renderHome();if("room".equals(screen)&&room!=null)room.onResume();if("muse".equals(screen)&&muse!=null){muse.onResume();WebView p=popups.get(muse);if(p!=null)p.onResume();sessionStarted=SystemClock.elapsedRealtime();}}
@@ -934,7 +965,7 @@ case "syncAllQuotas":startQuotas(true);break;case "syncQuota":if(a!=null){WebVie
     private void webAction(String action){if(muse==null)return;String url=muse.getUrl();if(url==null||!MUSE_ORIGIN.equals(origin(Uri.parse(url)))){notifyUser("Buka Muse dan selesaikan login terlebih dahulu.");return;}String script="window.araMuseAction && window.araMuseAction("+JSONObject.quote(action)+")";muse.evaluateJavascript(script,res->{if(!"true".equals(res)&&!"approval".equals(action))notifyUser("Pintasan belum tersedia di halaman ini.");});}
     private void createChannels(){NotificationManager n=(NotificationManager)getSystemService(NOTIFICATION_SERVICE);n.createNotificationChannel(new NotificationChannel("messages","Pesan Muse",NotificationManager.IMPORTANCE_DEFAULT));n.createNotificationChannel(new NotificationChannel("approvals","Persetujuan Muse",NotificationManager.IMPORTANCE_HIGH));n.createNotificationChannel(new NotificationChannel("decisions","Keputusan Muse",NotificationManager.IMPORTANCE_HIGH));PendingMonitor.createChannel(this);}
     private void alertAccount(JSONObject a,String channel,String text){if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return;try{String id=a.optString("id");Intent i=new Intent(this,MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra("accountId",id).putExtra("approval","approvals".equals(channel)).putExtra("decision","decisions".equals(channel));PendingIntent pi=PendingIntent.getActivity(this,(id+channel).hashCode(),i,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);Notification n=new Notification.Builder(this,channel).setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(a.optString("label")).setContentText(text).setContentIntent(pi).setAutoCancel(true).build();((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).notify((id+channel).hashCode(),n);}catch(Exception ignored){}}
-    private void handleIntent(Intent i){if(i==null)return;
+    private void handleIntent(Intent i){if(i==null)return;if(i.getBooleanExtra("deskResult",false)){i.removeExtra("deskResult");showHome("jobs");return;}
         if(i.getBooleanExtra("castReport",false)){i.removeExtra("castReport");showHome("broadcast");return;}
         if(i.getBooleanExtra("inviteReport",false)){i.removeExtra("inviteReport");projectFocus="invites";showHome("team");return;}String project=i.getStringExtra("projectId");
         if(project!=null&&project.matches("[a-z0-9]{18}")){projectFocus=project;i.removeExtra("projectId");showHome("team");return;}if(i.getBooleanExtra("quotaReview",false)){i.removeExtra("quotaReview");showHome("accounts");return;}if(i.getBooleanExtra("pendingReview",false)){i.removeExtra("pendingReview");showHome("approval");return;}String thread=i.getStringExtra("roomThread");if(thread!=null&&thread.matches("thr_[A-Za-z0-9_-]{1,100}")){i.removeExtra("roomThread");showRoom();if(room!=null)room.loadUrl(ROOM+"/#thread="+thread);return;}if(i.getBooleanExtra("stopKeepAlive",false)){i.removeExtra("stopKeepAlive");stopKeep();}String id=i.getStringExtra("accountId");if(id!=null){JSONObject a=find(id);i.removeExtra("accountId");if(a!=null){if(i.getBooleanExtra("decision",false))reviewMuse(a,"decision");else if(i.getBooleanExtra("approval",false))reviewMuse(a,"approval");else openMuse(a);}}}
