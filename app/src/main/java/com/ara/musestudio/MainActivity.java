@@ -356,6 +356,44 @@ public class MainActivity extends Activity {
     private void applyRoomTheme(WebView v){if(v==null||v.getUrl()==null||roomAttachmentPage(v.getUrl())||!ROOM.equals(origin(Uri.parse(v.getUrl()))))return;v.evaluateJavascript(asset("room-ui.js")+"\n;"+asset("room-tools.js")+"\n;window.__araRoomThemeStatus||'not-installed'",result->{if(!"\"applied\"".equals(result)&&v==room&&"room".equals(screen))notifyUser("Tema Room belum diterapkan: "+result);});}
     private void showRoom(){closeRoomAttachment();reviewGeneration++;if(!isolated){notifyUser("Update Android System WebView agar profil sesi terpisah tersedia.");return;}pauseCurrent();screen="room";if(room==null){room=createRemote(true,"ara_room_v1");room.setBackgroundColor(0xfffaf4df);room.loadUrl(ROOM);}roomHeader(room.getUrl());attach(room);if(room.getUrl()!=null)applyRoomTheme(room);}
     private void chooseProfile(){if(accounts.length()==0){notifyUser("Tambahkan profil di Hub terlebih dahulu.");return;}String[] names=new String[accounts.length()];for(int i=0;i<names.length;i++){JSONObject a=accounts.optJSONObject(i);names[i]=a.optString("label")+" · "+a.optString("agent","belum dipetakan");}new AlertDialog.Builder(this).setTitle("Buka akun Muse").setItems(names,(d,n)->openMuse(accounts.optJSONObject(n))).show();}
+    private void networkInvite(JSONObject recipient, String sender) {
+        if (!isolated || recipient == null || find(sender) == null || !"home".equals(screen)) return;
+        String destination = recipient.optString("id");
+        if (destination.equals(sender)) return;
+        android.widget.EditText field = new android.widget.EditText(this);
+        field.setHint("https://muse.ai/…");
+        field.setSingleLine(true);
+        field.setSaveEnabled(false);
+        field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        field.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        AlertDialog prompt = new AlertDialog.Builder(this)
+            .setTitle("Buka di " + recipient.optString("label"))
+            .setMessage("Tempel tautan undangan Muse milik Anda. Periksa akun sebelum menyetujui.")
+            .setView(field).setNegativeButton("Batal", null).setPositiveButton("Buka", null).create();
+        prompt.setOnDismissListener(d -> field.setText(""));
+        prompt.show();
+        prompt.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String link = field.getText().toString().trim();
+            try {
+                java.net.URI uri = new java.net.URI(link);
+                if (link.length() > 4096 || !"https".equalsIgnoreCase(uri.getScheme())
+                    || !"muse.ai".equalsIgnoreCase(uri.getRawAuthority())
+                    || uri.getRawPath().length() < 2 || link.indexOf('\\') >= 0)
+                    throw new IllegalArgumentException();
+            } catch (Exception invalid) {
+                field.setError("Gunakan tautan https://muse.ai/ dengan jalur undangan.");
+                return;
+            }
+            prompt.dismiss();
+            if (!"home".equals(screen) || find(destination) != recipient || find(sender) == null) return;
+            openMuse(recipient);
+            if ("muse".equals(screen) && destination.equals(activeId) && muse != null && muse == warm.get(destination)) {
+                if (popups.containsKey(muse)) { notifyUser("Tutup jendela tambahan lalu coba lagi."); return; }
+                muse.stopLoading();
+                muse.loadUrl(link);
+            }
+        });
+    }
     private void openMuse(JSONObject a){if(a==null)return;closeRoomAttachment();reviewGeneration++;if(!isolated){notifyUser("Perbarui Android System WebView agar isolasi akun tersedia.");return;}
         boolean wasMuse="muse".equals(screen);String from=screen;pauseCurrent();if(!wasMuse)returnScreen="room".equals(from)?"room":"home";
         String id=a.optString("id");WebView current=warm.get(id);
@@ -561,7 +599,7 @@ case "teamRoom":teamRequest(j);break;
 case "batchTeam":batchTeam(j);break;
 case "wakeOff":for(int i=0;i<accounts.length();i++)AutoProfiles.remove(this,accounts.getJSONObject(i).getString("id"));syncService();renderHome();break;
 case "approvalBatch":configureApproval(new JSONObject().put("id","*").put("label","semua profil"));break;
-case "wakePilot":toggleWakePilot(a);break;case "roomNotifications":roomNotifications=!roomNotifications;getPreferences(MODE_PRIVATE).edit().putBoolean("roomNotifications",roomNotifications).apply();if(roomNotifications&&Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},44);syncService();renderHome();break;case "keepToggle":if(keepEnabled)stopKeep();else{if(pinned.isEmpty()){notifyUser("Pilih slot di tab Sesi terlebih dahulu.");break;}keepEnabled=true;saveKeep();applyKeep();}break;case "keepSlot":toggleKeepSlot(a);break;case "keepScreen":keepScreen=!keepScreen;saveKeep();applyKeep();break;case "room":showRoom();break;case "tab":selectedTab=j.optString("tab","accounts");break;case "open":if(a!=null)openMuse(a);break;case "autoProfile":if(a!=null)toggleAutoProfile(a);break;
+case "wakePilot":toggleWakePilot(a);break;case "roomNotifications":roomNotifications=!roomNotifications;getPreferences(MODE_PRIVATE).edit().putBoolean("roomNotifications",roomNotifications).apply();if(roomNotifications&&Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},44);syncService();renderHome();break;case "keepToggle":if(keepEnabled)stopKeep();else{if(pinned.isEmpty()){notifyUser("Pilih slot di tab Sesi terlebih dahulu.");break;}keepEnabled=true;saveKeep();applyKeep();}break;case "keepSlot":toggleKeepSlot(a);break;case "keepScreen":keepScreen=!keepScreen;saveKeep();applyKeep();break;case "room":showRoom();break;case "tab":selectedTab=j.optString("tab","accounts");break;case "networkInvite":networkInvite(a,j.optString("from"));break;case "open":if(a!=null)openMuse(a);break;case "autoProfile":if(a!=null)toggleAutoProfile(a);break;
 case "quotaBackground":case "quotaAlerts":getPreferences(MODE_PRIVATE).edit().putBoolean(action,!enabled(action)).apply();if(enabled(action)&&Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},44);syncService();renderHome();break;
 case "notificationSettings":startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName()));break;
 case "syncAllQuotas":startQuotas(true);break;case "syncQuota":if(a!=null){WebView cached=warm.get(id);if(cached!=null){requestQuota(cached,true);notifyUser("Memperbarui kuota "+a.optString("label"));}else{pendingShortcut="quota";openMuse(a);}}break;case "decision":reviewMuse(a,"decision");break;case "approval":reviewMuse(a,"approval");break;case "approvalConfig":configureApproval(a);break;case "reset":if(a!=null)confirmReset(a);break;case "closeWarm":if(a!=null&&pinned.contains(id))toggleKeepSlot(a);closeWarm(id);renderHome();break;case "closeAll":stopKeep();for(String key:new ArrayList<>(warm.keySet()))closeWarm(key);renderHome();break;case "probe":probe();break;case "language":language="en".equals(j.optString("language"))?"en":"id";getPreferences(MODE_PRIVATE).edit().putString("language",language).apply();renderHome();break;case "chooseMapping":if(a!=null)chooseMapping(a);break;case "map":{if(a==null)break;String name=j.optString("agent").trim(),aid=j.optString("agentId").trim();if(name.length()>80||aid.length()>100){notifyUser("Pemetaan tidak valid");break;}JSONObject other=byAgent(aid.isEmpty()?name:aid);if(other!=null&&!id.equals(other.optString("id"))){notifyUser("Agent sudah dipetakan ke profil lain");break;}a.put("agent",name);a.put("agentId",aid);save();renderHome();break;}case "save":{String label=j.optString("label").trim(),agent=j.optString("agent").trim(),agentId=j.optString("agentId").trim();if(label.isEmpty()||label.length()>60||agent.length()>80){notifyUser("Nama profil tidak valid");break;}if(agentId.length()>100){notifyUser("ID agent tidak valid");break;}JSONObject collision=byAgent(agentId.isEmpty()?agent:agentId);if(collision!=null&&!id.equals(collision.optString("id"))){notifyUser("Agent sudah dipetakan ke profil lain");break;}if(a==null){a=new JSONObject();a.put("id",UUID.randomUUID().toString().replace("-",""));accounts.put(a);}a.put("label",label);a.put("agent",agent);a.put("agentId",agentId);String color=j.optString("accent","teal");a.put("accent",Arrays.asList("teal","lavender","pink","yellow","orange","cyan").contains(color)?color:"teal");save();renderHome();if(j.optBoolean("openAfter"))openMuse(a);break;}case "delete":if(a!=null){final JSONObject target=a;new AlertDialog.Builder(this).setTitle("Hapus profil lokal?").setMessage("Sesi login profil ini akan dihapus dari aplikasi. Akun Muse dan riwayat Room tidak dihapus.").setNegativeButton("Batal",null).setPositiveButton("Hapus",(d,k)->deleteProfile(target)).show();}break;}}catch(Exception e){notifyUser("Aksi tidak valid");}}
