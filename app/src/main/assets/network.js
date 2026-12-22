@@ -4,7 +4,7 @@ function showMuseNetwork(){
  dialog.style.cssText='width:min(92vw,440px);max-height:85vh;overflow:auto;border:1px solid #abc6bd;border-radius:20px;padding:16px;margin:auto;background:#f7fbfa;color:#183d35';
  document.body.append(dialog);
  const key=(a,b)=>'ams.network.1.'+JSON.stringify([a.id,b.id].sort());
- const options=profiles.map((a,i)=>'<option value="'+i+'">'+esc(a.label)+' · '+(i+1)+'</option>').join('');
+ const options=profiles.map((a,i)=>'<option value="'+i+'">'+esc(window.Desk?.alias?.(a)||a.label)+' · '+(i+1)+'</option>').join('');
  const selectStyle='width:100%;background:white;color:#183d35;border:1px solid #abc6bd;border-radius:10px;padding:10px;margin:5px 0 10px';
  dialog.innerHTML='<div class="line-row"><h2 class="grow">Muse Network</h2><button class="secondary">Tutup</button></div>'+
  (profiles.length<2?'<p>Tambahkan minimal dua profil di Hub.</p>':
@@ -24,7 +24,7 @@ function showMuseNetwork(){
   const done=others.filter(p=>status(p)===2).length;
   peers.innerHTML='<strong>'+done+' dari '+others.length+' terhubung menurut catatan Anda</strong>'+
    '<progress style="width:100%;accent-color:#267363" value="'+done+'" max="'+others.length+'"></progress>'+
-   '<label>Penerima<select style="'+selectStyle+'">'+others.map((p,i)=>'<option value="'+i+'" '+(p===b?'selected':'')+'>'+esc(p.label)+' · '+labels[status(p)]+'</option>').join('')+'</select></label>'+
+   '<label>Penerima<select style="'+selectStyle+'">'+others.map((p,i)=>'<option value="'+i+'" '+(p===b?'selected':'')+'>'+esc(window.Desk?.alias?.(p)||p.label)+' · '+labels[status(p)]+'</option>').join('')+'</select></label>'+
    '<p>1. Buka Muse Network di profil pengundang dan salin tautan undangan jika tersedia.</p><button class="secondary">Buka pengundang</button>'+
    '<p>2. Gunakan tautan dari akun Anda sendiri. Periksa identitas dan setujui di kedua akun jika diminta.</p><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="primary">Tempel undangan</button><button class="secondary">Buka penerima</button></div>'+
    '<p>3. Catat hasil setelah memeriksanya di Muse.</p><label>Status manual di perangkat ini<select style="'+selectStyle+'">'+labels.map((s,i)=>'<option value="'+i+'" '+(status(b)===i?'selected':'')+'>'+s+'</option>').join('')+'</select></label>'+

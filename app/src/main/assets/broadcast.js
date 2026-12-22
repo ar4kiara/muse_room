@@ -30,7 +30,7 @@ window.Cast=(()=>{
   const accounts=data.accounts||[];
   selected=new Set(accounts.filter(a=>selected.has(a.id)).map(a=>a.id));
   $('#content').innerHTML='<div id="cast"><button class="primary" data-action="tab" data-tab="accounts">‹ Akun</button><h1>Broadcast Muse</h1><p>Satu pesan pribadi per profil yang sudah login. Status terlihat di chat belum memastikan Muse membalas.</p><div id="castReport"></div><section class="card"><h2>Pesan baru</h2><textarea rows="4" maxlength="4000" placeholder="Tulis pesan untuk Muse">'+esc(draft)+'</textarea><label>Jadwal lokal · kosongkan untuk sekarang<input type="datetime-local" value="'+esc(date)+'"></label><small>Maksimal 24 jam. Android bisa menunda saat hemat daya. '+esc(data.notificationStatus)+'</small><p>'+button('All','Pilih semua')+button('None','Kosongkan')+'</p>'+
-   accounts.map(a=>'<label class="line-row"><input type="checkbox" value="'+esc(a.id)+'" '+(selected.has(a.id)?'checked':'')+'>'+esc(a.label)+' · '+(a.cookie?'cookie tersedia, login dicek saat proses':'periksa login')+'</label>').join('')+
+   accounts.map(a=>'<label class="line-row"><input type="checkbox" value="'+esc(a.id)+'" '+(selected.has(a.id)?'checked':'')+'>'+esc(window.Desk?.alias?.(a)||a.label)+' · '+(a.cookie?'cookie tersedia, login dicek saat proses':'periksa login')+'</label>').join('')+
    '<button class="primary" id="castStart" data-cast="Start" disabled>Kirim / jadwalkan</button><p>Isi disimpan di HP selama antrean aktif atau masih ada yang gagal. Hapus riwayat untuk membersihkannya.</p></section></div>';
   const box=$('#cast');
   box.oninput=e=>{
